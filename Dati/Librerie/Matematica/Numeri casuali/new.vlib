@@ -9,6 +9,7 @@ METODO shuffle_espressione DA metodi.generazione
 METODO calcolo_totale DA metodi.calcoli
 METODO svolgimento_passo_passo DA metodi.svolgimento
 METODO svolgimento_stesso_livello DA metodi.svolgimento
+METODO solutore_svolgimento DA metodi.svolgimento
 METODO mostra_espressione DA metodi.visualizzazione
 METODO mat DA metodi.visualizzazione
 METODO riga DA metodi.visualizzazione
@@ -44,7 +45,7 @@ def genera(dati):
     risultato = calcolo_totale(vettore)
     corrente = vettore
     passaggi = ['<p>' + mostra_espressione(corrente) + '</p>']
-    passo_fn = svolgimento_stesso_livello if dati.get('modalita') == 'livelli' else svolgimento_passo_passo
+    passo_fn = solutore_svolgimento(dati.get('modalita', 'livelli'))
     for _ in range(200):
         if len(corrente) == 1 and not corrente[0].get('barrato') and (
             corrente[0].get('tipo') == 'numero'

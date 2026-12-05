@@ -22,6 +22,9 @@ from .generazione import (
     shuffle_espressione,
 )
 from .svolgimento import (
+    SOLUTORI_SVOLGIMENTO,
+    solutore_svolgimento,
+    svolgimento_gerarchico_ast,
     svolgimento_passo_passo,
     svolgimento_per_priorita,
     svolgimento_stesso_livello,
@@ -47,7 +50,8 @@ __all__ = [
     "genera_espressione", "genera_annidata", "crea_esercizio",
     "shuffle_espressione",
     "svolgimento_passo_passo", "svolgimento_per_priorita",
-    "svolgimento_stesso_livello",
+    "svolgimento_stesso_livello", "svolgimento_gerarchico_ast",
+    "solutore_svolgimento", "SOLUTORI_SVOLGIMENTO",
     "mn", "mo", "mat", "riga", "parentesi", "frazione", "barrato",
     "normalizza_matematica_html", "mostra_espressione",
 ]

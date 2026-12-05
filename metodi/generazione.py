@@ -540,7 +540,8 @@ def crea_esercizio(annidata: bool = False, modalita: str = "totale",
 
     Parametri:
         annidata: bool - Se vero genera un'espressione con parentesi.
-        modalita: str - Una tra ``totale``, ``livelli`` o ``passo``.
+        modalita: str - Una tra ``totale``, ``livelli``, ``passo`` o
+            ``gerarchico_ast``.
         tipo_numero: str - Tipo dei termini: ``interi`` oppure ``frazioni``.
         mescola: bool - Se vero mescola ricorsivamente i termini generati.
         max_den: int - Denominatore massimo per la modalità frazioni.
@@ -551,7 +552,7 @@ def crea_esercizio(annidata: bool = False, modalita: str = "totale",
     Esempio:
         crea_esercizio(False, "totale")
     """
-    if modalita not in ("totale", "livelli", "passo"):
+    if modalita not in ("totale", "livelli", "passo", "gerarchico_ast"):
         raise ValueError("Modalità di svolgimento non riconosciuta.")
     if tipo_numero not in ("interi", "frazioni"):
         raise ValueError("Il tipo di numero deve essere 'interi' o 'frazioni'.")

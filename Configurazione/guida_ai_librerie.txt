@@ -25,6 +25,8 @@ FINE CODICE
 FINE LIBRERIA
 ```
 
+Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `passo`, `gerarchico_ast` (sotto-espressioni risolte bottom-up dalla piu' profonda alla radice).
+
 ## metodi/calcoli.py
 ### numero
 - Firma: `valore: int | Fraction -> dict`
@@ -353,7 +355,8 @@ FINE LIBRERIA
   
   Parametri:
       annidata: bool - Se vero genera un'espressione con parentesi.
-      modalita: str - Una tra ``totale``, ``livelli`` o ``passo``.
+      modalita: str - Una tra ``totale``, ``livelli``, ``passo`` o
+          ``gerarchico_ast``.
       tipo_numero: str - Tipo dei termini: ``interi`` oppure ``frazioni``.
       mescola: bool - Se vero mescola ricorsivamente i termini generati.
       max_den: int - Denominatore massimo per la modalità frazioni.
@@ -404,6 +407,42 @@ FINE LIBRERIA
   Esempio:
       svolgimento_per_priorita([numero(2), numero(3)])
 - Dichiarazione: `METODO svolgimento_per_priorita DA metodi.svolgimento`
+
+### svolgimento_gerarchico_ast
+- Firma: `v: list[dict] -> list[dict]`
+- Docstring:
+  Esegue un passo di svolgimento gerarchico bottom-up.
+  
+  Cerca la sotto-espressione più profonda dell'albero (gruppi e prodotti
+  annidati a qualsiasi livello), la risolve in un nodo numerico esatto e ne
+  sostituisce il valore al posto del fattore originario nella riga genitore.
+  Quando non restano sotto-espressioni applica la PRIORITÀ ALGEBRICA alla
+  riga corrente. Non presuppone alcuna forma specifica di espressione.
+  
+  Parametri:
+      v: list[dict] - Vettore corrente dell'espressione.
+  
+  Restituisce:
+      list[dict] - Nuovo vettore dopo un unico passo bottom-up.
+  
+  Esempio:
+      svolgimento_gerarchico_ast([gruppo([numero(2), numero(3)])])
+- Dichiarazione: `METODO svolgimento_gerarchico_ast DA metodi.svolgimento`
+
+### solutore_svolgimento
+- Firma: `modalita: str`
+- Docstring:
+  Restituisce il solutore registrato per la modalità richiesta.
+  
+  Parametri:
+      modalita: str - Una tra ``passo``, ``livelli`` o ``gerarchico_ast``.
+  
+  Restituisce:
+      Callable - Funzione ``list[dict] -> list[dict]`` registrata.
+  
+  Esempio:
+      solutore_svolgimento("gerarchico_ast")
+- Dichiarazione: `METODO solutore_svolgimento DA metodi.svolgimento`
 
 ## metodi/visualizzazione.py
 ### mn

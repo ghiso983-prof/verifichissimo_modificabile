@@ -137,3 +137,100 @@ Il termine **«livello»**, usato da solo, è ambiguo e non va più impiegato. N
 Gli alias storici (`livello`, `svolgimento_stesso_livello`) restano esclusivamente per retro-compatibilità e non vanno usati in codice nuovo.
 
 Nota di verifica: `NodoTermine.profondita` è il simbolo effettivo; la profondità di riga è il parametro `profondita` della lavagna in `generatore grafico librerie.py`, mentre `studio_espressioni.py` riesporta `NodoTermine`.
+
+## Risolutore Gerarchico AST (2026-12-05)
+
+### Obiettivo
+Algoritmo di risoluzione **indipendente e selezionabile**, affiancato a quello storico per il confronto. Nessuna modifica a GUI, widget, caselle Qt, layout, `generatore grafico librerie.py`, `studio_espressioni.py` o ai moduli del registro immutabile.
+
+### File
+- `risolutore_gerarchico_ast.py` ? NUOVO. Modulo autonomo (nessuna dipendenza PySide6 all'import).
+- `risolvi_albero_gerarchico(nodo_radice)` ? API funzionale del risolutore: accetta la radice `NodoTermine` (o un vettore di dizionari) e restituisce `EsitoGerarchico` con valore esatto, passi bottom-up e profondità AST massima.
+- `tests/verifica_risolutore_gerarchico_ast.py` ? NUOVO. Collaudo permanente.
+
+### Logica (bottom-up)
+1. La risoluzione parte da una **copia profonda** dell'albero `NodoTermine`: la riga GUI originaria non viene mai mutata.
+2. Ogni sotto-livello (`NodoTermine.espansione`, cioè **PROFONDITÀ AST**) è trattato come una sub-espressione autonoma (variabile temporanea `SUBn`).
+3. Prima si risolve la sub-espressione più profonda; il suo valore sostituisce il fattore/operando originario nella riga genitore.
+4. La riga genitore viene svolta rispettando la **PRIORITÀ ALGEBRICA** (prodotti e gruppi prima delle somme) fino al risultato finale. I fattori di prodotto espansi (`NodoTermine.fattori`) sono risolti prima del prodotto.
+
+La `DIFFICOLTÀ VLIB` non è coinvolta: è un metadato didattico, non una proprietà di calcolo.
+
+### Selezione (GUI invariata)
+La GUI non è stata toccata da questo intervento: il selettore storico resta invariato. La lavagna è stata aggiornata in un intervento successivo (vedi «Conservazione non distruttiva delle righe GUI»). Il nuovo risolutore si seleziona nel codice che usa l'API:
+
+```powershell
+$env:VERIFICHISSIMO_RISOLUTORE = "gerarchico_ast"   # oppure "storico" (predefinito)
+```
+
+```python
+from risolutore_gerarchico_ast import risolvi, seleziona_risolutore
+seleziona_risolutore("gerarchico_ast")
+esito = risolvi(radice)                        # selezione corrente
+esito = risolvi(radice, risolutore="storico")  # selezione esplicita
+```
+
+Confronto rapido: `python risolutore_gerarchico_ast.py --confronta`.
+
+### Verifiche eseguite
+- `python -B tests/verifica_risolutore_gerarchico_ast.py` ? PASS (`127 controlli, 0 errori`): riga piatta, sotto-espressioni, annidamento, fattore di prodotto, sincronizzazione del fattore espanso, non-mutazione dell'albero, ingresso funzionale `risolvi_albero_gerarchico`, equivalenza con `ricostruisci_espressione_completa`, selezione, confronto con lo storico, 24 espressioni casuali (interi/frazioni) e 8 gerarchie casuali.
+- `python verifichissimo.py --check` ? PASS: `dependencies: true`, moduli importati, `avvisi: []`.
+
+## Conservazione non distruttiva delle righe GUI (2026-12-05)
+
+### Obiettivo
+L'espansione di un qualsiasi operando/fattore nella lavagna non sovrascrive più la riga genitore: la riga origine resta identica in testo, token visibili e `nodo_base`; la sub-espressione espansa compare in una sotto-riga dedicata collegata al nodo selezionato.
+
+### File
+- `generatore grafico librerie.py` ? handler `_clic_su_termine`, tokenizzazione `_tokenizza_nodo` / `_tokenizza_fattore`, ricorsione di `disegna_albero` e proprietà derivata `NodoTermine.figli`.
+- `tests/verifica_conservazione_righe_gui.py` ? NUOVO. Collaudo headless permanente.
+
+### Logica generica (nessuna forma cablata)
+1. Il click registra la sub-espressione solo in `nodo.espansione`, con figli a `profondita = nodo.profondita + 1` e `genitore = nodo`.
+2. Nessuna chiamata a `sincronizza_antenati` durante l'espansione: il `nodo_base` del padre non viene riscritto.
+3. La tokenizzazione ignora l'espansione: i token della riga genitore dipendono esclusivamente da `nodo_base` e `fattori`.
+4. `NodoTermine.figli` espone dinamicamente l'unione di `espansione` e `fattori`, così la gerarchia è leggibile a qualunque profondità e per qualunque operazione (somme, prodotti, parentesi, frazioni).
+5. `disegna_albero` scende ricorsivamente in tutti i nodi-token visibili (fattori annidati inclusi) e crea una riga figlia per ogni espansione trovata.
+
+### Verifiche eseguite
+- `python -B tests/verifica_conservazione_righe_gui.py` ? PASS (`10 controlli, 0 errori`): token e `nodo_base` del padre invariati, sotto-riga creata, `profondita`/`genitore`/`figli` coerenti anche su annidamento ulteriore.
+- `python -B tests/verifica_risolutore_gerarchico_ast.py` ? PASS (`127 controlli, 0 errori`).
+- `python verifichissimo.py --check` ? PASS: `dependencies: true`, moduli importati, `avvisi: []`.
+
+## Integrazione della modalità `gerarchico_ast` (2026-12-05)
+
+### Obiettivo
+Esporre la risoluzione gerarchica bottom-up al motore di generazione automatica delle soluzioni e ai file `.vlib`, mantenendo intatte le modalità storiche.
+
+### File
+- `metodi/svolgimento.py` ? NUOVE funzioni additive `svolgimento_gerarchico_ast()`, `solutore_svolgimento()` e registro `SOLUTORI_SVOLGIMENTO`; `_soluzione_passaggi` usa il registro.
+- `metodi/generazione.py` ? `crea_esercizio` accetta anche `modalita = "gerarchico_ast"`.
+- `risolutore_gerarchico_ast.py` ? `REGISTRO_RISOLUTORI` con chiave `gerarchico_ast` collegata a `risolvi_albero_gerarchico`.
+- `generatore grafico librerie.py` ? selettore del solutore nel pannello soluzioni e nel generatore `.vlib`.
+- `Configurazione/guida_ai_librerie.py` ? prontuario aggiornato con le modalità supportate.
+- `Dati/Librerie/Matematica/Numeri casuali/*.vlib` ? le librerie con passaggi manuali usano `solutore_svolgimento`.
+- `tests/verifica_modalita_gerarchico_ast.py` ? NUOVO collaudo permanente.
+
+### Logica
+1. `svolgimento_gerarchico_ast(v)` cerca la sotto-espressione composta (gruppo/prodotto) più profonda, ne calcola il valore esatto e lo sostituisce nella riga genitore; quando l'albero è piatto applica `svolgimento_per_priorita`.
+2. `SOLUTORI_SVOLGIMENTO` è il registro centrale del Core: `passo`, `livelli`, `gerarchico_ast`; `solutore_svolgimento(modalita)` restituisce il solutore o solleva `ValueError`.
+3. `_soluzione_passaggi` usa il registro, quindi i PDF/fascicoli descrivono i passaggi bottom-up dalla sub-espressione più profonda alla radice.
+4. `REGISTRO_RISOLUTORI` in `risolutore_gerarchico_ast.py` collega `"gerarchico_ast"` a `risolvi_albero_gerarchico`.
+5. Retro-compatibilità: `passo` e `livelli` restano mappati alle stesse funzioni di prima.
+
+### Verifiche eseguite
+- `python -B tests/verifica_modalita_gerarchico_ast.py` ? PASS (`23 controlli, 0 errori`): registro, bottom-up, retro-compatibilità, composizione soluzioni ed esecuzione end-to-end di un `.vlib`.
+- `python verifichissimo.py --check` ? PASS: `dependencies: true`, moduli importati, `avvisi: []`.
+
+## Collaudo finale di non-regressione (2026-12-05)
+
+Tutta la suite richiesta è verde:
+
+- `python verifichissimo.py --check` ? PASS: `dependencies: true`, tutti i moduli caricati, `avvisi: []` (0 errori).
+- `python -B tests/verifica_risolutore_gerarchico_ast.py` ? PASS (127 controlli, 0 errori).
+- `python -B tests/verifica_conservazione_righe_gui.py` ? PASS (10 controlli, 0 errori).
+- `python -B tests/verifica_modalita_gerarchico_ast.py` ? PASS (23 controlli, 0 errori).
+- `python -B tests/verifica_D2_disequazioni_fratte.py` ? OK (36 casi, 134 controlli, 0 errori).
+- `python -B tests/test_vlib-v4.py` ? PASS (6 librerie `.vlib` validate su 6; con `PYTHONIOENCODING=utf-8` per la console Windows cp1252).
+
+Nota: `tests/verifica_regressioni_istruzioni.py` resta bloccato dalle fixture HTML pre-generate in `Output/` (`test_collaudo_v8_frazioni.html`, `_interi.html`, `_matematica.html`) assenti nella copia del progetto e non rigenerabili fedelmente senza i dati/seed originali; è un limite d'ambiente preesistente, non una regressione dell'architettura.

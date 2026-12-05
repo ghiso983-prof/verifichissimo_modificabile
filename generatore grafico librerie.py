@@ -78,9 +78,11 @@ except Exception:
 try:
     from metodi.svolgimento import svolgimento_passo_passo as _lib_passo_passo
     from metodi.svolgimento import svolgimento_stesso_livello as _lib_stesso_livello
+    from metodi.svolgimento import svolgimento_gerarchico_ast as _lib_gerarchico_ast
 except Exception:
     _lib_passo_passo = None
     _lib_stesso_livello = None
+    _lib_gerarchico_ast = None
 
 try:
     from metodi.visualizzazione import (
@@ -299,8 +301,13 @@ def _mostra_espressione_sicura(vettore: list[dict]) -> str:
     return _mat_sicuro(_riga_sicura(_mostra_vettore_mml(vettore)))
 
 
-def _esegui_passo_sicuro(vettore: list[dict], *, stesso_livello: bool) -> list[dict]:
-    fn = _lib_stesso_livello if stesso_livello else _lib_passo_passo
+def _esegui_passo_sicuro(
+    vettore: list[dict], *, stesso_livello: bool, gerarchico: bool = False
+) -> list[dict]:
+    if gerarchico:
+        fn = _lib_gerarchico_ast
+    else:
+        fn = _lib_stesso_livello if stesso_livello else _lib_passo_passo
     if callable(fn):
         try:
             res = fn([dict(x) for x in vettore])
@@ -719,6 +726,16 @@ class NodoTermine:
     def livello(self, val: int) -> None:
         self.profondita = val
 
+    @property
+    def figli(self) -> list["NodoTermine"]:
+        """Figli gerarchici del nodo: sotto-righe espanse e operandi prodotto.
+
+        È una vista derivata di sola lettura: non introduce un nuovo stato nel
+        modello, ma espone in modo dinamico la struttura gerarchica usata per
+        l'aggiornamento di ``profondita`` e ``genitore``.
+        """
+        return [*self.espansione, *self.fattori]
+
     def as_nodo_composto(self) -> dict:
         if not self.espansione:
             return self.nodo_base
@@ -1109,10 +1126,9 @@ class LavagnaAlberoWidget(QWidget):
         token: list[tuple[str, str, NodoTermine | None]] = []
         for idx, nd in enumerate(nodi):
             if idx > 0:
-                if nd.valore >= 0:
-                    token.append(("op", "+", None))
-                else:
-                    token.append(("gap", "", None))
+                # L'operatore '+' va sempre mostrato tra due termini additivi,
+                # anche quando la pillola successiva contiene un numero negativo.
+                token.append(("op", "+", None))
             token.extend(self._tokenizza_nodo(nd, inline=inline))
         return token
 
@@ -1137,13 +1153,13 @@ class LavagnaAlberoWidget(QWidget):
                     token.append(("op", "×", None))
                 token.extend(self._tokenizza_fattore(fattore))
             return token or [("pill", self._formatta_valore(nd.valore), nd)]
-        if inline and nd.espansione:
-            return self._tokenizza_gruppo(nd.espansione)
+        # ``inline`` resta nella firma per compatibilità, ma l'espansione non
+        # viene mai resa dentro la riga genitore: ogni espansione è una
+        # sotto-riga separata (PROFONDITÀ AST), quindi i token restano quelli
+        # del nodo originario.
         return [("pill", self._formatta_valore(nd.valore), nd)]
 
     def _tokenizza_fattore(self, fattore: NodoTermine) -> list[tuple[str, str, NodoTermine | None]]:
-        if fattore.espansione:
-            return self._tokenizza_gruppo(fattore.espansione)
         base = fattore.nodo_base if isinstance(fattore.nodo_base, dict) else {}
         if base.get("tipo") == "prodotto":
             token: list[tuple[str, str, NodoTermine | None]] = [("paren", "(", None)]
@@ -1154,6 +1170,8 @@ class LavagnaAlberoWidget(QWidget):
                 token.extend(self._tokenizza_fattore(sotto))
             token.append(("paren", ")", None))
             return token
+        # Anche un fattore espanso continua a mostrare il proprio token
+        # originario: la sub-espressione compare nella riga figlia dedicata.
         return [("pill", self._formatta_valore(fattore.valore), fattore)]
 
     def _larghezza_token(self, tipo: str, testo: str, fm: QFontMetrics) -> float:
@@ -1313,17 +1331,28 @@ class LavagnaAlberoWidget(QWidget):
                 stile_riquadro=stile_riquadro,
             )
             self._lay_righe.insertWidget(self._lay_righe.count() - 1, riga_w)
+
+            def _nodi_token_visibili(nd: NodoTermine):
+                """Nodi realmente resi come token: il nodo e i suoi fattori."""
+                yield nd
+                for fattore in nd.fattori:
+                    yield from _nodi_token_visibili(fattore)
+
             for nd in nodi_riga:
-                if nd.espansione:
+                for visibile in _nodi_token_visibili(nd):
+                    if not visibile.espansione:
+                        continue
                     st_figlio = (
-                        PALETTE_SELEZIONE[nd.indice_colore % len(PALETTE_SELEZIONE)]
-                        if nd.indice_colore >= 0
+                        PALETTE_SELEZIONE[
+                            visibile.indice_colore % len(PALETTE_SELEZIONE)
+                        ]
+                        if visibile.indice_colore >= 0
                         else None
                     )
                     _aggiungi_sottoalbero(
-                        nodo_ctrl=nd,
-                        nodi_riga=nd.espansione,
-                        titolo=f"Lv {nd.profondita + 1}:",
+                        nodo_ctrl=visibile,
+                        nodi_riga=visibile.espansione,
+                        titolo=f"Lv {visibile.profondita + 1}:",
                         profondita=profondita + 1,
                         stile_riquadro=st_figlio,
                     )
@@ -1362,6 +1391,7 @@ class PannelloSoluzioniWidget(QWidget):
         self.combo_algoritmo.addItems([
             "Stesso livello (svolgimento_stesso_livello)",
             "Passo singolo (svolgimento_passo_passo)",
+            "Gerarchico AST (svolgimento_gerarchico_ast)",
         ])
         self.btn_piu = QPushButton("+ Aggiungi passaggio")
         self.btn_piu.clicked.connect(self._aggiungi_passaggio)
@@ -1471,8 +1501,12 @@ class PannelloSoluzioniWidget(QWidget):
             )
             return
 
-        stesso_livello = self.combo_algoritmo.currentIndex() == 0
-        nuovo = _esegui_passo_sicuro(corrente, stesso_livello=stesso_livello)
+        indice_algoritmo = self.combo_algoritmo.currentIndex()
+        nuovo = _esegui_passo_sicuro(
+            corrente,
+            stesso_livello=indice_algoritmo == 0,
+            gerarchico=indice_algoritmo == 2,
+        )
         if not nuovo or nuovo == corrente:
             nuovo = [_nodo_da_fraction(self.risultato_finale)]
         self.livelli_vettori.append(nuovo)
@@ -1481,12 +1515,16 @@ class PannelloSoluzioniWidget(QWidget):
     def _svolgi_tutto(self) -> None:
         if not self.livelli_vettori:
             return
-        stesso_livello = self.combo_algoritmo.currentIndex() == 0
+        indice_algoritmo = self.combo_algoritmo.currentIndex()
         for _ in range(80):
             if self._e_ridotto_finale(self.livelli_vettori[-1]):
                 break
             corrente = self.livelli_vettori[-1]
-            nuovo = _esegui_passo_sicuro(corrente, stesso_livello=stesso_livello)
+            nuovo = _esegui_passo_sicuro(
+                corrente,
+                stesso_livello=indice_algoritmo == 0,
+                gerarchico=indice_algoritmo == 2,
+            )
             if not nuovo or nuovo == corrente:
                 self.livelli_vettori.append([_nodo_da_fraction(self.risultato_finale)])
                 break
@@ -1521,7 +1559,7 @@ class PannelloLibrerieVlibWidget(QWidget):
         self.edit_livello_vlib = QLineEdit("livellobase")
 
         self.combo_modalita_sol = QComboBox()
-        self.combo_modalita_sol.addItems(["livelli", "passo"])
+        self.combo_modalita_sol.addItems(["livelli", "passo", "gerarchico_ast"])
 
         self.spin_num_termini = QSpinBox()
         self.spin_num_termini.setRange(2, 8)
@@ -1775,7 +1813,7 @@ class PannelloLibrerieVlibWidget(QWidget):
             f"    risultato = calcolo_totale(vettore)\n"
             f"    corrente = vettore\n"
             f"    passaggi = ['<p>' + mostra_espressione(corrente) + '</p>']\n"
-            f"    passo_fn = svolgimento_stesso_livello if dati.get('modalita') == 'livelli' else svolgimento_passo_passo\n"
+            f"    passo_fn = solutore_svolgimento(dati.get('modalita', 'livelli'))\n"
             f"    for _ in range(200):\n"
             f"        if len(corrente) == 1 and not corrente[0].get('barrato') and (\n"
             f"            corrente[0].get('tipo') == 'numero'\n"
@@ -1822,6 +1860,7 @@ class PannelloLibrerieVlibWidget(QWidget):
                         f"METODO calcolo_totale DA metodi.calcoli\n"
                         f"METODO svolgimento_passo_passo DA metodi.svolgimento\n"
                         f"METODO svolgimento_stesso_livello DA metodi.svolgimento\n"
+                        f"METODO solutore_svolgimento DA metodi.svolgimento\n"
                         f"METODO mostra_espressione DA metodi.visualizzazione\n"
                         f"METODO mat DA metodi.visualizzazione\n"
                         f"METODO riga DA metodi.visualizzazione\n"
@@ -1833,6 +1872,13 @@ class PannelloLibrerieVlibWidget(QWidget):
                     percorso.write_text(contenuto, encoding="utf-8")
                 else:
                     testo = percorso.read_text(encoding="utf-8")
+                    dichiarazione = "METODO solutore_svolgimento DA metodi.svolgimento\n"
+                    if dichiarazione not in testo and "METODI ESTERNI\n" in testo:
+                        testo = testo.replace(
+                            "METODI ESTERNI\n",
+                            "METODI ESTERNI\n" + dichiarazione,
+                            1,
+                        )
                     for it in items:
                         nuovo_blocco = self._blocco_esercizio_vlib(it).strip()
                         if it.modalita_salvataggio == "modifica_esistente" and it.esercizio_da_sostituire:
@@ -2032,6 +2078,10 @@ class StudioEspressioniWidget(QWidget):
                 if nodo.indice_colore < 0:
                     nodo.indice_colore = self._contatore_colore
                     self._contatore_colore += 1
+                # Conservazione non distruttiva: la riga genitore resta
+                # intatta. L'espansione viene registrata solo come sotto-albero
+                # del nodo cliccato (profondita/genitore/figli), senza
+                # sincronizzare il gruppo nel nodo_base del padre.
                 nodo.espansione = [
                     NodoTermine(
                         profondita=nodo.profondita + 1,
@@ -2044,10 +2094,6 @@ class StudioEspressioniWidget(QWidget):
                     )
                     for el in dlg.vettore_anteprima
                 ]
-                # Se il click riguarda un fattore di un prodotto, sostituisce
-                # quel fattore con il gruppo equivalente nell'espressione
-                # completa; il valore totale del prodotto non cambia.
-                nodo.sincronizza_antenati()
                 self._ridisegna_lavagna()
         except Exception as exc:
             QMessageBox.critical(self, "Errore espansione", f"{exc}\n\n{traceback.format_exc()}")

@@ -78,6 +78,10 @@ def _genera_guida(radice: Path | None = None) -> Path:
         "FINE LIBRERIA",
         "```",
         "",
+        "Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, "
+        "`livelli`, `passo`, `gerarchico_ast` (sotto-espressioni risolte "
+        "bottom-up dalla piu' profonda alla radice).",
+        "",
     ]
     for relativo in FAMIGLIe:
         percorso = radice / relativo

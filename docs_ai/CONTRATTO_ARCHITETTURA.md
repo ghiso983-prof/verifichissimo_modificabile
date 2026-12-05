@@ -79,13 +79,15 @@ La nomenclatura ufficiale definitiva dei tre ambiti è la seguente. Il termine *
 | :--- | :--- | :--- | :--- |
 | **1. Difficoltà Esercizio** | **DIFFICOLTA** | Direttiva `DIFFICOLTA Base`, `DIFFICOLTA 1`, `DIFFICOLTA 2` nei `.vlib`; campo `difficolta` in `modelli.py` e `services/livelli.py` | Metadato per docenti e compositore. Non influisce sul calcolo. |
 | **2. Priorità Operazioni** | **PRIORITÀ ALGEBRICA** | Funzione `svolgimento_per_priorita(v)` in `metodi/svolgimento.py` | Semplificazione algebrica a blocchi di pari precedenza matematica. |
-| **3. Albero Lavagna GUI** | **PROFONDITÀ AST** | Proprietà `NodoTermine.profondita` e `profondita_riga` in `studio_espressioni.py` | Gerarchia di annidamento delle righe nella lavagna interattiva. |
+| **3. Albero Lavagna GUI** | **PROFONDITÀ AST** | Proprietà `NodoTermine.profondita`, `profondita_riga` in `studio_espressioni.py` e funzione `risolvi_albero_gerarchico()` in `risolutore_gerarchico_ast.py` | Gerarchia di annidamento delle righe nella lavagna interattiva, risolta bottom-up. |
 
 **Regola tassativa:** È tassativamente vietato usare il termine ambiguo 'livello' senza qualificarlo o usare i vecchi nomi deprecati.
 
 Gli alias storici (`livello`, `svolgimento_stesso_livello`) restano esclusivamente per retro-compatibilità e non vanno usati in codice nuovo.
 
 Nota di verifica: `NodoTermine.profondita` è il simbolo effettivo; la profondità di riga è il parametro `profondita` della lavagna in `generatore grafico librerie.py`, mentre `studio_espressioni.py` riesporta `NodoTermine`.
+
+Nota di conservazione: l'espansione di un operando/fattore non riscrive mai la riga genitore. La sub-espressione vive in una sotto-riga (`NodoTermine.espansione`) i cui figli ricevono `genitore` e `profondita` aggiornati, mentre `NodoTermine.figli` espone dinamicamente l'unione di `espansione` e `fattori`.
 
 ---
 
@@ -129,4 +131,5 @@ Ogni componente usa esclusivamente il proprio modello dati; le strutture non si 
 5. MODALITÀ DI SVOLGIMENTO NEI FILE .VLIB:
    - `modalita = "passo"`: invoca `svolgimento_passo_passo` (singola operazione atomica).
    - `modalita = "livelli"`: invoca `svolgimento_per_priorita` (operazioni di pari precedenza).
+   - `modalita = "gerarchico_ast"`: invoca `svolgimento_gerarchico_ast` (sotto-espressioni risolte bottom-up, poi priorità algebrica).
    - Vietato confondere la stringa `modalita = "livelli"` con la difficoltà dell'esercizio o con l'AST.

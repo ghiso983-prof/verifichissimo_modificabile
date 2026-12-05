@@ -9,6 +9,7 @@ LIBRERIA somme_prodotti_interi_shuffle
     METODO genera_annidata DA metodi.generazione
     METODO svolgimento_passo_passo DA metodi.svolgimento
     METODO svolgimento_stesso_livello DA metodi.svolgimento
+    METODO solutore_svolgimento DA metodi.svolgimento
     METODO mostra_espressione DA metodi.visualizzazione
     METODO mat DA metodi.visualizzazione
     METODO riga DA metodi.visualizzazione
@@ -49,9 +50,10 @@ def genera(dati):
     risultato = calcolo_totale(vettore)
     testo = "<p>Calcola: " + mostra_espressione(vettore) + "</p>"
     corrente = vettore
+    passo_fn = solutore_svolgimento(dati.get("modalita", "livelli"))
     passaggi = ["<p>" + mostra_espressione(corrente) + "</p>"]
     while not (len(corrente) == 1 and corrente[0]["tipo"] == "numero"):
-        corrente = svolgimento_stesso_livello(corrente)
+        corrente = passo_fn(corrente)
         passaggi.append("<p>" + mostra_espressione(corrente) + "</p>")
     soluzione = "".join(passaggi) + "<p>Risultato: " + mat(riga(mn(risultato))) + "</p>"
     return [testo, soluzione, str(risultato)]
@@ -73,9 +75,10 @@ def genera(dati):
     risultato = calcolo_totale(vettore)
     testo = "<p>Calcola: " + mostra_espressione(vettore) + "</p>"
     corrente = vettore
+    passo_fn = solutore_svolgimento(dati.get("modalita", "livelli"))
     passaggi = ["<p>" + mostra_espressione(corrente) + "</p>"]
     while not (len(corrente) == 1 and corrente[0]["tipo"] == "numero"):
-        corrente = svolgimento_passo_passo(corrente)
+        corrente = passo_fn(corrente)
         passaggi.append("<p>" + mostra_espressione(corrente) + "</p>")
     soluzione = "".join(passaggi) + "<p>Risultato: " + mat(riga(mn(risultato))) + "</p>"
     return [testo, soluzione, str(risultato)]
@@ -116,9 +119,10 @@ def genera(dati):
     risultato = calcolo_totale(vettore)
     testo = "<p>Calcola: " + mostra_espressione(vettore) + "</p>"
     corrente = vettore
+    passo_fn = solutore_svolgimento(dati.get("modalita", "livelli"))
     passaggi = ["<p>" + mostra_espressione(corrente) + "</p>"]
     while not (len(corrente) == 1 and corrente[0]["tipo"] == "numero"):
-        corrente = svolgimento_stesso_livello(corrente)
+        corrente = passo_fn(corrente)
         passaggi.append("<p>" + mostra_espressione(corrente) + "</p>")
     soluzione = "".join(passaggi) + "<p>Risultato: " + mat(riga(mn(risultato))) + "</p>"
     return [testo, soluzione, str(risultato)]
@@ -140,9 +144,10 @@ def genera(dati):
     risultato = calcolo_totale(vettore)
     testo = "<p>Calcola: " + mostra_espressione(vettore) + "</p>"
     corrente = vettore
+    passo_fn = solutore_svolgimento(dati.get("modalita", "livelli"))
     passaggi = ["<p>" + mostra_espressione(corrente) + "</p>"]
     while not (len(corrente) == 1 and corrente[0]["tipo"] == "numero"):
-        corrente = svolgimento_passo_passo(corrente)
+        corrente = passo_fn(corrente)
         passaggi.append("<p>" + mostra_espressione(corrente) + "</p>")
     soluzione = "".join(passaggi) + "<p>Risultato: " + mat(riga(mn(risultato))) + "</p>"
     return [testo, soluzione, str(risultato)]

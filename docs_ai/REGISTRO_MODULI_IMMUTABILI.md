@@ -17,6 +17,7 @@ Questo documento definisce i moduli, le classi e le funzioni del motore matemati
   - `calcola_risultato()`
   - Funzioni di scomposizione polinomiale e manipolazione frazioni.
 - **Vincolo**: Vietata qualsiasi alterazione delle firme o dei valori di ritorno dei dizionari AST.
+- **Estensioni additive (2026-12-05)**: `svolgimento_gerarchico_ast()`, `solutore_svolgimento()` e il registro `SOLUTORI_SVOLGIMENTO` (chiavi `passo`, `livelli`, `gerarchico_ast`). Le funzioni e le firme preesistenti, inclusi `svolgimento_stesso_livello` e `_soluzione_passaggi`, restano invariate per le modalità storiche.
 
 ---
 
@@ -29,6 +30,7 @@ Questo documento definisce i moduli, le classi e le funzioni del motore matemati
   - `NodoTermine.sincronizza_antenati()`
   - `ricostruisci_espressione_completa()`
 - **Vincolo**: Il modello `NodoTermine` viene condiviso sia dal generatore di verifiche PDF sia dalla lavagna interattiva. Non aggiungere mai attributi visivi specifici della GUI direttamente nell'oggetto `NodoTermine`.
+- **Proprietà derivata**: `NodoTermine.figli` (sola lettura) è l'unione dinamica di `espansione` e `fattori`; non introduce nuovo stato nel modello. L'espansione di un termine registra i figli in `espansione` senza riscrivere il `nodo_base` del genitore: `sincronizza_antenati` resta disponibile per gli usi esistenti ma non viene invocata dall'espansione interattiva.
 
 ---
 
@@ -83,7 +85,7 @@ La nomenclatura ufficiale definitiva dei tre ambiti è la seguente. Il termine *
 | :--- | :--- | :--- | :--- |
 | **1. Difficoltà Esercizio** | **DIFFICOLTA** | Direttiva `DIFFICOLTA Base`, `DIFFICOLTA 1`, `DIFFICOLTA 2` nei `.vlib`; campo `difficolta` in `modelli.py` e `services/livelli.py` | Metadato per docenti e compositore. Non influisce sul calcolo. |
 | **2. Priorità Operazioni** | **PRIORITÀ ALGEBRICA** | Funzione `svolgimento_per_priorita(v)` in `metodi/svolgimento.py` | Semplificazione algebrica a blocchi di pari precedenza matematica. |
-| **3. Albero Lavagna GUI** | **PROFONDITÀ AST** | Proprietà `NodoTermine.profondita` e `profondita_riga` in `studio_espressioni.py` | Gerarchia di annidamento delle righe nella lavagna interattiva. |
+| **3. Albero Lavagna GUI** | **PROFONDITÀ AST** | Proprietà `NodoTermine.profondita`, `profondita_riga` in `studio_espressioni.py` e funzione `risolvi_albero_gerarchico()` in `risolutore_gerarchico_ast.py` | Gerarchia di annidamento delle righe nella lavagna interattiva, risolta bottom-up. |
 
 **Regola tassativa:** È tassativamente vietato usare il termine ambiguo 'livello' senza qualificarlo o usare i vecchi nomi deprecati.
 
@@ -133,4 +135,5 @@ Ogni componente usa esclusivamente il proprio modello dati; le strutture non si 
 5. MODALITÀ DI SVOLGIMENTO NEI FILE .VLIB:
    - `modalita = "passo"`: invoca `svolgimento_passo_passo` (singola operazione atomica).
    - `modalita = "livelli"`: invoca `svolgimento_per_priorita` (operazioni di pari precedenza).
+   - `modalita = "gerarchico_ast"`: invoca `svolgimento_gerarchico_ast` (sotto-espressioni risolte bottom-up, poi priorità algebrica).
    - Vietato confondere la stringa `modalita = "livelli"` con la difficoltà dell'esercizio o con l'AST.

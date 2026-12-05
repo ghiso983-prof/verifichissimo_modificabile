@@ -9,6 +9,9 @@ La gerarchia delle operazioni è comune alle due modalità:
 
 La modalità ``passo`` esegue una sola operazione per volta, la modalità
 ``livelli`` esegue tutte le operazioni dello stesso tipo in un unico passaggio.
+La modalità ``gerarchico_ast`` risolve prima la sotto-espressione più profonda
+(PROFONDITÀ AST del modello a dizionari), ne sostituisce il valore nella riga
+genitore e prosegue risalendo fino alla PRIORITÀ ALGEBRICA finale.
 
 Nota per le librerie VLB storiche: quando lo svolgimento arriva a un'unica
 frazione già ridotta, la converte in un nodo ``numero`` che conserva il valore
@@ -531,19 +534,109 @@ def _completo(v: list[dict]) -> bool:
     return False
 
 
+# ---------------------------------------------------------------------------
+# Svolgimento gerarchico: sotto-espressioni risolte bottom-up
+# ---------------------------------------------------------------------------
+
+
+def _sottoespressioni(nodi: list[dict], profondita: int = 1):
+    """Genera le sotto-espressioni composte in ordine di annidamento.
+
+    Ogni elemento generato è ``(profondita, contenitore, indice, nodo)``:
+    ``contenitore[indice]`` è il riferimento su cui sostituire il valore.
+    """
+    for indice, nodo in enumerate(nodi):
+        if not isinstance(nodo, dict):
+            continue
+        tipo = nodo.get("tipo")
+        if tipo == "gruppo":
+            yield profondita, nodi, indice, nodo
+            yield from _sottoespressioni(nodo.get("elementi", []), profondita + 1)
+        elif tipo == "prodotto":
+            yield profondita, nodi, indice, nodo
+            yield from _sottoespressioni(nodo.get("fattori", []), profondita + 1)
+
+
+def _trova_sottoespressione_piu_profonda(
+    nodi: list[dict],
+) -> tuple[int, list[dict], int, dict] | None:
+    """Restituisce la sotto-espressione più profonda; a pari livello la prima."""
+    migliore = None
+    for candidato in _sottoespressioni(nodi):
+        if migliore is None or candidato[0] > migliore[0]:
+            migliore = candidato
+    return migliore
+
+
+def svolgimento_gerarchico_ast(v: list[dict]) -> list[dict]:
+    """Esegue un passo di svolgimento gerarchico bottom-up.
+
+    Cerca la sotto-espressione più profonda dell'albero (gruppi e prodotti
+    annidati a qualsiasi livello), la risolve in un nodo numerico esatto e ne
+    sostituisce il valore al posto del fattore originario nella riga genitore.
+    Quando non restano sotto-espressioni applica la PRIORITÀ ALGEBRICA alla
+    riga corrente. Non presuppone alcuna forma specifica di espressione.
+
+    Parametri:
+        v: list[dict] - Vettore corrente dell'espressione.
+
+    Restituisce:
+        list[dict] - Nuovo vettore dopo un unico passo bottom-up.
+
+    Esempio:
+        svolgimento_gerarchico_ast([gruppo([numero(2), numero(3)])])
+    """
+    corrente = [_copia_elemento(x) for x in v]
+    trovato = _trova_sottoespressione_piu_profonda(corrente)
+    if trovato is not None:
+        _profondita, contenitore, indice, nodo = trovato
+        contenitore[indice] = _nodo_numerico(valore_elemento(nodo))
+        return _normalizza_vuoti(corrente)
+    return _passo(corrente, tutte=True)
+
+
+# Registro centrale dei solutori didattici: unica sorgente di verità per la
+# modalità dichiarata nei DATI dei file .vlib e per il pannello delle soluzioni.
+SOLUTORI_SVOLGIMENTO = {
+    "passo": svolgimento_passo_passo,
+    "livelli": svolgimento_per_priorita,
+    "gerarchico_ast": svolgimento_gerarchico_ast,
+}
+
+
+def solutore_svolgimento(modalita: str):
+    """Restituisce il solutore registrato per la modalità richiesta.
+
+    Parametri:
+        modalita: str - Una tra ``passo``, ``livelli`` o ``gerarchico_ast``.
+
+    Restituisce:
+        Callable - Funzione ``list[dict] -> list[dict]`` registrata.
+
+    Esempio:
+        solutore_svolgimento("gerarchico_ast")
+    """
+    chiave = str(modalita or "").strip().lower()
+    try:
+        return SOLUTORI_SVOLGIMENTO[chiave]
+    except KeyError as exc:
+        disponibili = ", ".join(sorted(SOLUTORI_SVOLGIMENTO))
+        raise ValueError(
+            f"Modalita' di svolgimento non riconosciuta: {modalita!r}. "
+            f"Disponibili: {disponibili}."
+        ) from exc
+
+
 def _soluzione_passaggi(v: list[dict], modalita: str) -> str:
     """Costruisce tutti i passaggi HTML dell'espressione."""
+    passo_fn = solutore_svolgimento(modalita)
     corrente = [_copia_elemento(x) for x in v]
     parti = ["<p>" + mostra_espressione(corrente) + "</p>"]
     for _ in range(500):
         if _completo(corrente):
             break
         precedente = corrente
-        corrente = (
-            svolgimento_per_priorita(corrente)
-            if modalita == "livelli"
-            else svolgimento_passo_passo(corrente)
-        )
+        corrente = passo_fn(corrente)
         if corrente == precedente:
             raise RuntimeError("Lo svolgimento non ha prodotto un nuovo passaggio.")
         parti.append("<p>" + mostra_espressione(corrente) + "</p>")
