@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT))
 
-from metodi.calcoli import calcolo_totale, numero, prodotto  # noqa: E402
+from metodi.calcoli import calcolo_totale, gruppo, numero, prodotto  # noqa: E402
 from metodi.generazione import genera_espressione  # noqa: E402
 from studio_espressioni import NodoTermine, ricostruisci_espressione_completa  # noqa: E402
 
@@ -181,6 +181,31 @@ risolvi_albero_gerarchico(albero_annidato)
 controlla(
     prima_funzione == impronta(albero_annidato),
     "risolvi_albero_gerarchico: l'albero originale e' stato mutato",
+)
+
+# ---------------------------------------------------------------------------
+# 4d. Ricostruzione di un prodotto con un fattore espanso: 3 * 4 -> (1 + 2) * 4
+# ---------------------------------------------------------------------------
+albero_fattore_espanso = nodo(prodotto(numero(3), numero(4)))
+fattori_espansi = albero_fattore_espanso.assicura_fattori()
+fattori_espansi[0].espansione = [
+    nodo(numero(1), profondita=2),
+    nodo(numero(2), profondita=2),
+]
+for figlio_espanso in fattori_espansi[0].espansione:
+    figlio_espanso.genitore = fattori_espansi[0]
+vettore_ricostruito = vettore_da_albero(albero_fattore_espanso)
+controlla(
+    vettore_ricostruito == [prodotto(gruppo([numero(1), numero(2)]), numero(4))],
+    "ricostruzione prodotto: atteso (1 + 2) * 4",
+)
+controlla(
+    vettore_ricostruito == ricostruisci_espressione_completa(albero_fattore_espanso),
+    "ricostruzione prodotto: vettore_da_albero non equivale a ricostruisci_espressione_completa",
+)
+controlla(
+    Fraction(calcolo_totale(vettore_ricostruito)) == Fraction(12),
+    "ricostruzione prodotto: il valore deve restare invariato",
 )
 
 # ---------------------------------------------------------------------------

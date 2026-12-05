@@ -234,3 +234,15 @@ Tutta la suite richiesta è verde:
 - `python -B tests/test_vlib-v4.py` ? PASS (6 librerie `.vlib` validate su 6; con `PYTHONIOENCODING=utf-8` per la console Windows cp1252).
 
 Nota: `tests/verifica_regressioni_istruzioni.py` resta bloccato dalle fixture HTML pre-generate in `Output/` (`test_collaudo_v8_frazioni.html`, `_interi.html`, `_matematica.html`) assenti nella copia del progetto e non rigenerabili fedelmente senza i dati/seed originali; è un limite d'ambiente preesistente, non una regressione dell'architettura.
+
+## Ricostruzione delle espressioni con fattori espansi (2026-12-05)
+
+`ricostruisci_espressione_completa` (`generatore grafico librerie.py`) e `_componi_figlio` / `vettore_da_albero` (`risolutore_gerarchico_ast.py`) applicano ora la precedenza `espansione > fattori > nodo_base`:
+
+1. espansione non vuota → gruppo ricomposto ricorsivamente;
+2. espansione vuota e fattori presenti → nodo `prodotto` con i fattori ricomposti;
+3. entrambi vuoti → copia profonda di `nodo_base`.
+
+Un fattore espanso in una somma (es. `3 → (1 + 2)`) compare quindi nel prodotto ricostruito come `(1 + 2) * 4`, mantenendo invariato il valore complessivo.
+
+Verifiche: `tests/verifica_conservazione_righe_gui.py` PASS (10 controlli), `tests/verifica_risolutore_gerarchico_ast.py` PASS (130 controlli), `python verifichissimo.py --check` PASS.

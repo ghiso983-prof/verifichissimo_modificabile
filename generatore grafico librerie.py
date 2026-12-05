@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from fractions import Fraction
+import copy
 import math
 from pathlib import Path
 import random
@@ -852,12 +853,34 @@ class NodoTermine:
         self.espansione = nuova_lista
 
 
+def _componi_nodo_completo(nodo: NodoTermine) -> dict:
+    """Ricompone un nodo rispettando espansione, fattori e nodo base.
+
+    La precedenza è: sotto-riga espansa, poi operandi del prodotto, infine il
+    dizionario originario. In questo modo un fattore espanso in una somma
+    compare nel prodotto ricostruito come gruppo tra parentesi.
+    """
+    espansione = list(nodo.espansione or [])
+    if espansione:
+        figli = [_componi_nodo_completo(figlio) for figlio in espansione]
+        if len(figli) == 1 and not nodo.racchiudi_parentesi:
+            return figli[0]
+        return _nodo_gruppo_sicuro(figli, segno=1)
+    fattori = list(nodo.fattori or [])
+    if fattori:
+        return {
+            "tipo": "prodotto",
+            "fattori": [_componi_nodo_completo(fattore) for fattore in fattori],
+        }
+    return copy.deepcopy(nodo.nodo_base)
+
+
 def ricostruisci_espressione_completa(radice: NodoTermine | None) -> list[dict]:
     if radice is None:
         return []
-    if not radice.espansione:
-        return [radice.nodo_base]
-    return [f.as_nodo_composto() for f in radice.espansione]
+    if radice.espansione:
+        return [_componi_nodo_completo(figlio) for figlio in radice.espansione]
+    return [_componi_nodo_completo(radice)]
 
 
 @dataclass

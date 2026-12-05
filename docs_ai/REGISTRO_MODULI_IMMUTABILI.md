@@ -31,6 +31,7 @@ Questo documento definisce i moduli, le classi e le funzioni del motore matemati
   - `ricostruisci_espressione_completa()`
 - **Vincolo**: Il modello `NodoTermine` viene condiviso sia dal generatore di verifiche PDF sia dalla lavagna interattiva. Non aggiungere mai attributi visivi specifici della GUI direttamente nell'oggetto `NodoTermine`.
 - **Proprietà derivata**: `NodoTermine.figli` (sola lettura) è l'unione dinamica di `espansione` e `fattori`; non introduce nuovo stato nel modello. L'espansione di un termine registra i figli in `espansione` senza riscrivere il `nodo_base` del genitore: `sincronizza_antenati` resta disponibile per gli usi esistenti ma non viene invocata dall'espansione interattiva.
+- **Ricostruzione completa**: `ricostruisci_espressione_completa()` ricompone con precedenza `espansione` (gruppo) → `fattori` (prodotto) → `nodo_base`; firma e tipo di ritorno restano invariati.
 
 ---
 

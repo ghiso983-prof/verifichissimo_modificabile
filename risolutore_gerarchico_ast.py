@@ -150,14 +150,25 @@ class ConfrontoRisolutori:
 
 
 def _componi_figlio(nodo: Any) -> dict:
-    """Compone un figlio dell'albero nel modello dizionari di ``metodi``."""
+    """Compone un figlio dell'albero nel modello dizionari di ``metodi``.
+
+    Precedenza di ricomposizione: ``espansione`` (gruppo), poi ``fattori``
+    (prodotto), infine ``nodo_base``. Così un fattore espanso viene ricostruito
+    come gruppo dentro il prodotto della riga genitore.
+    """
     espansione = list(getattr(nodo, "espansione", ()) or ())
-    if not espansione:
-        return copy.deepcopy(nodo.nodo_base)
-    figli = [_componi_figlio(figlio) for figlio in espansione]
-    if len(figli) == 1 and not getattr(nodo, "racchiudi_parentesi", True):
-        return figli[0]
-    return {"tipo": "gruppo", "segno": 1, "elementi": figli}
+    if espansione:
+        figli = [_componi_figlio(figlio) for figlio in espansione]
+        if len(figli) == 1 and not getattr(nodo, "racchiudi_parentesi", True):
+            return figli[0]
+        return {"tipo": "gruppo", "segno": 1, "elementi": figli}
+    fattori = list(getattr(nodo, "fattori", ()) or ())
+    if fattori:
+        return {
+            "tipo": "prodotto",
+            "fattori": [_componi_figlio(fattore) for fattore in fattori],
+        }
+    return copy.deepcopy(nodo.nodo_base)
 
 
 def vettore_da_albero(radice: Any) -> list[dict]:
@@ -169,9 +180,9 @@ def vettore_da_albero(radice: Any) -> list[dict]:
     if radice is None:
         return []
     espansione = list(getattr(radice, "espansione", ()) or ())
-    if not espansione:
-        return [copy.deepcopy(radice.nodo_base)]
-    return [_componi_figlio(figlio) for figlio in espansione]
+    if espansione:
+        return [_componi_figlio(figlio) for figlio in espansione]
+    return [_componi_figlio(radice)]
 
 
 def _valuta_riga(riga: Sequence[dict]) -> Fraction:
