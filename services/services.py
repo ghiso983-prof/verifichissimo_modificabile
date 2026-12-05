@@ -338,6 +338,14 @@ class V2Services:
             return False, f"La cartella di destinazione non è scrivibile:\n{cartella}"
         return True, ""
 
+    def genera_raccolta_pdf(self, raccolta, nome_file: str = "esercizi.pdf"):
+        """Stampa in PDF una raccolta già preparata da ``services.esercizi``."""
+        from services.esercizi import genera_raccolta_pdf
+
+        return genera_raccolta_pdf(
+            raccolta, self.cartella_output(), nome_file=nome_file
+        )
+
     def configurazione(self, **valori) -> ConfigurazioneGenerazione:
         parametri = dict(
             nome_verifica="verifica",

@@ -66,7 +66,6 @@ from ui.anteprima_hover import crea_anteprima, posiziona_anteprima
 from ui.classes_tab import ClassesTab
 from ui.costruttori_interfaccia import costruisci_pagine
 from ui.disposizione_finestre import compatta_form
-from ui.exercises_tab import ExercisesTab
 from ui.facilitation_dialog import PersonalizzazioneVerificheDialog
 from services.livelli import (
     gruppi_da_elementi,
@@ -1609,7 +1608,10 @@ class MainWindow(FinestraProporzionale):
             self.pages.addWidget(self.interfaccia.widgets[identificativo])
         self.generate_tab = self.interfaccia.istanze["genera_verifiche"]
         self.levels_tab = self.interfaccia.istanze["verifiche_per_livelli"]
-        self.exercises_tab = self.interfaccia.istanze["genera_esercizi"]
+        self.esercizi_pdf_tab = self.interfaccia.istanze["esercizi_pdf"]
+        self.studio_espressioni_tab = self.interfaccia.istanze["studio_espressioni"]
+        # Alias storico: altre parti della finestra usano ancora questo nome.
+        self.exercises_tab = self.studio_espressioni_tab
         self.classes_tab = self.interfaccia.istanze["gestisci_classi"]
         riduci_vincoli_interni(self)
         configura_controlli_selezione(self)
@@ -1653,7 +1655,12 @@ class MainWindow(FinestraProporzionale):
 
     def _chiudi_anteprime(self) -> None:
         """Nasconde tutte le anteprime: nessuna deve sopravvivere alla pagina."""
-        for pagina in (self.generate_tab, self.levels_tab, self.exercises_tab):
+        for pagina in (
+            self.generate_tab,
+            self.levels_tab,
+            self.esercizi_pdf_tab,
+            self.studio_espressioni_tab,
+        ):
             pagina._chiudi_anteprima_hover()
 
     def eventFilter(self, oggetto, evento) -> bool:

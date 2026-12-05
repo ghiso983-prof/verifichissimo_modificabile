@@ -1,8 +1,7 @@
-"""Pagina «Genera esercizi»: ospita solo StudioEspressioni.
+"""Pagina «Studio Espressioni / Algoritmi»: ospita StudioEspressioni.
 
-Le sezioni di raccolta/composizione PDF (ex A/B) sono state rimosse dalla UI
-su richiesta: la pagina mostra esclusivamente lo Studio (C), che occupa tutto
-lo spazio disponibile. La logica di generazione Studio resta nel modulo
+La pagina mostra esclusivamente lo Studio (sezione C), che occupa tutto lo
+spazio disponibile. La logica di generazione Studio resta nel modulo
 `studio_espressioni` / `generatore grafico librerie.py`.
 """
 
@@ -19,8 +18,8 @@ except Exception:  # pragma: no cover - dipende dall'ambiente GUI
     StudioEspressioniWidget = None  # type: ignore[assignment]
 
 
-class ExercisesTab(QWidget):
-    """Pagina «Genera esercizi»: solo StudioEspressioni (sezione C)."""
+class StudioEspressioniTab(QWidget):
+    """Pagina «Studio Espressioni / Algoritmi»: solo StudioEspressioni (C)."""
 
     def __init__(self, services: V2Services) -> None:
         super().__init__()
@@ -79,5 +78,4 @@ class ExercisesTab(QWidget):
         return None
 
 
-
-__all__ = ["ExercisesTab"]
+__all__ = ["StudioEspressioniTab"]

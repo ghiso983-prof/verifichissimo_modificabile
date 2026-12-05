@@ -35,7 +35,8 @@ def costruisci_pagine(services) -> InterfacciaCostruita:
 
     # Import differito: ui.main_window importa questo modulo a sua volta.
     from ui.classes_tab import ClassesTab
-    from ui.exercises_tab import ExercisesTab
+    from ui.esercizi_pdf_tab import EserciziPdfTab
+    from ui.studio_espressioni_tab import StudioEspressioniTab
     from ui.main_window import (
         GenerateTab,
         LevelsTab,
@@ -49,7 +50,8 @@ def costruisci_pagine(services) -> InterfacciaCostruita:
     istanze: dict[str, QWidget] = {
         "genera_verifiche": GenerateTab(services),
         "verifiche_per_livelli": LevelsTab(services),
-        "genera_esercizi": ExercisesTab(services),
+        "esercizi_pdf": EserciziPdfTab(services),
+        "studio_espressioni": StudioEspressioniTab(services),
         "testa_libreria": TestLibraryTab(services),
         "gestisci_classi": ClassesTab(services),
         "gestisci_misure": MeasuresTab(services),

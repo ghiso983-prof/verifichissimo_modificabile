@@ -2,7 +2,7 @@
 
 Il modulo contiene solo vincoli geometrici: non tocca i dati, i segnali, i
 contenuti delle liste né la logica di generazione. Viene importato esclusivamente
-dalle pagine ``GenerateTab``, ``LevelsTab`` ed ``ExercisesTab``.
+dalle pagine ``GenerateTab``, ``LevelsTab`` ed ``EserciziPdfTab``.
 """
 
 from __future__ import annotations

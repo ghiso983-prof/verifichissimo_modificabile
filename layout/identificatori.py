@@ -5,7 +5,8 @@ from __future__ import annotations
 ID_PAGINE = (
     "genera_verifiche",
     "verifiche_per_livelli",
-    "genera_esercizi",
+    "esercizi_pdf",
+    "studio_espressioni",
     "testa_libreria",
     "gestisci_classi",
     "gestisci_misure",
@@ -16,7 +17,8 @@ ID_PAGINE = (
 VOCI_PAGINE = (
     "Genera verifiche",
     "Verifiche per livelli",
-    "Genera esercizi",
+    "Raccolte Esercizi PDF",
+    "Studio Espressioni / Algoritmi",
     "Testa libreria",
     "Gestisci classi",
     "Gestisci misure",

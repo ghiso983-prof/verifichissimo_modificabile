@@ -272,3 +272,57 @@ def genera_pdf_raccolta(
     destinazione = _risolvi_percorso_univoco(cartella / nome_file)
     codice_html = genera_html_raccolta(esercizi, font_size, formato_pagina)
     return converte_html_in_pdf(codice_html, destinazione, browser_exe)
+
+
+@dataclass
+class RaccoltaPreparata:
+    """Raccolta già generata: esercizi, analisi dei margini e HTML di anteprima."""
+
+    esercizi: list[DatoEsercizioGenerato]
+    analisi: AnalisiImpaginazioneEsercizi
+    html: str
+    font_size: int
+    formato_pagina: str
+
+
+def prepara_raccolta(
+    selezioni: list[SelezioneEsercizio],
+    font_size: int = 20,
+    formato_pagina: str = "A4",
+) -> RaccoltaPreparata:
+    """Genera gli esercizi, verifica i margini e prepara l'anteprima HTML.
+
+    Solleva ``ValueError`` con l'elenco dei problemi quando la raccolta non
+    rientra nei margini della pagina, così la UI può mostrarli all'utente.
+    """
+    esercizi = genera_esercizi_da_selezioni(selezioni)
+    analisi = analizza_impaginazione(esercizi, font_size, formato_pagina)
+    if analisi.ha_problemi:
+        raise ValueError(
+            "Impaginazione fuori dai margini:\n" + "\n".join(analisi.messaggi)
+        )
+    return RaccoltaPreparata(
+        esercizi=esercizi,
+        analisi=analisi,
+        html=genera_html_raccolta(esercizi, font_size, formato_pagina),
+        font_size=font_size,
+        formato_pagina=formato_pagina,
+    )
+
+
+def genera_raccolta_pdf(
+    raccolta: RaccoltaPreparata,
+    cartella_output: Path,
+    nome_file: str = NOME_FILE_PDF,
+    browser_exe: str | None = None,
+) -> Path:
+    """Ciclo storico della raccolta: stampa il PDF degli esercizi già preparati."""
+    return genera_pdf_raccolta(
+        raccolta.esercizi,
+        cartella_output,
+        raccolta.font_size,
+        raccolta.formato_pagina,
+        nome_file,
+        browser_exe,
+        raccolta.analisi,
+    )

@@ -113,7 +113,8 @@ def avvia(check_only: bool = False) -> int:
             "core.paths", "services.services", "services.generazione",
             "Configurazione.compositore", "Configurazione.modelli",
             "Impaginazione.generatore_pdf", "metodi", "core.motore_verifica",
-            "services.esercizi", "ui.exercises_tab", "ui.main_window",
+            "services.esercizi", "ui.esercizi_pdf_tab",
+            "ui.studio_espressioni_tab", "ui.main_window",
             "Motore", "Frazioni", "Grafica",
         ):
             try:
