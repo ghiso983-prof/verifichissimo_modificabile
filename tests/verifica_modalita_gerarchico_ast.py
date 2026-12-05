@@ -103,6 +103,58 @@ controlla(
     "bottom-up annidato: atteso prima il gruppo interno",
 )
 
+# Prodotto con più fattori: riduzione progressiva, un prodotto per passo.
+multiplo = [prodotto(numero(2), numero(3), numero(4), numero(5))]
+catena_prodotto = []
+corrente = multiplo
+for _ in range(10):
+    corrente = svolgimento_gerarchico_ast(corrente)
+    catena_prodotto.append(corrente)
+    if len(corrente) == 1 and corrente[0].get("tipo") == "numero":
+        break
+controlla(
+    catena_prodotto[0] == [prodotto(numero(6), numero(4), numero(5))],
+    "prodotto multiplo: attesa la prima moltiplicazione 2*3",
+)
+controlla(
+    len(catena_prodotto) == 3,
+    f"prodotto multiplo: attesi 3 passaggi, trovati {len(catena_prodotto)}",
+)
+controlla(
+    len({repr(passo) for passo in catena_prodotto}) == len(catena_prodotto),
+    "prodotto multiplo: passaggi non distinti",
+)
+controlla(catena_prodotto[-1] == [numero(120)], "prodotto multiplo: risultato errato")
+
+# Tre livelli di moltiplicazione annidati: ogni livello genera un passo.
+triplo = [prodotto(numero(2), prodotto(numero(3), prodotto(numero(4), numero(5))))]
+catena_tripla = []
+corrente = triplo
+for _ in range(10):
+    corrente = svolgimento_gerarchico_ast(corrente)
+    catena_tripla.append(corrente)
+    if len(corrente) == 1 and corrente[0].get("tipo") == "numero":
+        break
+controlla(
+    len(catena_tripla) == 3,
+    f"3 livelli di moltiplicazione: attesi 3 passaggi, trovati {len(catena_tripla)}",
+)
+controlla(
+    len({repr(passo) for passo in catena_tripla}) == len(catena_tripla),
+    "3 livelli di moltiplicazione: passaggi non distinti",
+)
+controlla(
+    catena_tripla[-1] == [numero(120)],
+    "3 livelli di moltiplicazione: risultato errato",
+)
+
+# La catena HTML mostra tutti i passaggi intermedi del prodotto.
+html_prodotto = _soluzione_passaggi(multiplo, "gerarchico_ast")
+controlla(
+    html_prodotto.count("<p>") == 4,
+    f"soluzione HTML prodotto: attesi 4 passaggi, trovati {html_prodotto.count('<p>')}",
+)
+
 # ---------------------------------------------------------------------------
 # 3. Composizione delle soluzioni
 # ---------------------------------------------------------------------------

@@ -23,12 +23,15 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
+from typing import Any
 
 from .calcoli import (
     _copia_elemento,
     _numero_esatto,
     gruppo,
+    monomio,
     numero,
+    polinomio,
     valore_elemento,
 )
 from .visualizzazione import mostra_espressione
@@ -441,12 +444,537 @@ def _somma_livello(v: list[dict], tutte: bool) -> tuple[list[dict], bool]:
 
 
 # ---------------------------------------------------------------------------
+# 6. Supporto polinomiale: conversioni esplicite e passi didattici
+# ---------------------------------------------------------------------------
+
+
+def _contiene_letterali(valore: object) -> bool:
+    """Vero se la struttura contiene almeno un nodo ``monomio`` o ``polinomio``."""
+    if isinstance(valore, dict):
+        if valore.get("tipo") in ("monomio", "polinomio"):
+            return True
+        return any(_contiene_letterali(figlio) for figlio in valore.values())
+    if isinstance(valore, (list, tuple)):
+        return any(_contiene_letterali(figlio) for figlio in valore)
+    return False
+
+
+def da_dizionario_a_nodo(elemento: dict) -> Any:
+    """Converte un nodo del modello ``metodi`` nell'AST simbolico ``Motore``.
+
+    È la conversione esplicita richiesta dal contratto di architettura: nessuna
+    struttura dati passa da un motore all'altro senza questa funzione. Supporta
+    ``numero``, ``frac``, ``monomio``, ``polinomio``, ``gruppo`` e ``prodotto``.
+
+    Parametri:
+        elemento: dict - Nodo del modello a dizionari di ``metodi``.
+
+    Restituisce:
+        Any - Nodo AST di ``Motore.nodi`` (``Numero``, ``Variabile``,
+        ``Operazione`` oppure ``Gruppo``).
+
+    Esempio:
+        da_dizionario_a_nodo(monomio(2, "x", 1))
+    """
+    from Motore.nodi import Gruppo, Numero, Operazione, Variabile
+
+    if not isinstance(elemento, dict):
+        raise TypeError("Atteso un nodo del modello metodi.")
+    tipo = elemento.get("tipo")
+    if tipo == "numero":
+        return Numero(Fraction(elemento.get("valore", 0)))
+    if tipo == "frac":
+        return Numero(
+            Fraction(
+                int(elemento.get("segno", 1)) * int(elemento.get("n", 0)),
+                int(elemento.get("d", 1)),
+            )
+        )
+    if tipo == "monomio":
+        coefficiente = Fraction(elemento.get("coefficiente", 0))
+        grado = int(elemento.get("grado", 0))
+        variabile = str(elemento.get("variabile", "x"))
+        if grado == 0:
+            return Numero(coefficiente)
+        if grado == 1:
+            base: Any = Variabile(variabile)
+        else:
+            base = Operazione("^", (Variabile(variabile), Numero(grado)))
+        if coefficiente == 1:
+            return base
+        if coefficiente == -1:
+            return Operazione("-", (base,), unario=True)
+        return Operazione("*", (Numero(coefficiente), base))
+    if tipo == "polinomio":
+        termini = [
+            da_dizionario_a_nodo(termine)
+            for termine in elemento.get("termini", [])
+        ]
+        if not termini:
+            return Numero(0)
+        if len(termini) == 1:
+            return termini[0]
+        return Operazione("+", tuple(termini))
+    if tipo == "gruppo":
+        figli = [
+            da_dizionario_a_nodo(figlio)
+            for figlio in elemento.get("elementi", [])
+        ]
+        if not figli:
+            interno: Any = Numero(0)
+        elif len(figli) == 1:
+            interno = figli[0]
+        else:
+            interno = Operazione("+", tuple(figli))
+        if int(elemento.get("segno", 1)) < 0:
+            interno = Operazione("-", (interno,), unario=True)
+        return Gruppo(interno)
+    if tipo == "prodotto":
+        fattori = [
+            da_dizionario_a_nodo(fattore)
+            for fattore in elemento.get("fattori", [])
+        ]
+        if not fattori:
+            return Numero(1)
+        if len(fattori) == 1:
+            return fattori[0]
+        return Operazione("*", tuple(fattori))
+    raise ValueError("Tipo di elemento non convertibile in AST Motore: " + str(tipo))
+
+
+def da_polinomio_a_dizionario(pol: Any) -> dict:
+    """Converte un ``Polinomio`` di ``Frazioni`` in nodo del modello ``metodi``.
+
+    Parametri:
+        pol: Polinomio - Polinomio esatto di ``Frazioni.polynomial``.
+
+    Restituisce:
+        dict - Nodo ``numero``, ``monomio`` oppure ``polinomio`` equivalente.
+
+    Esempio:
+        da_polinomio_a_dizionario(Polinomio((Fraction(3), Fraction(2))))
+    """
+    from Frazioni.polynomial import Polinomio
+
+    if not isinstance(pol, Polinomio):
+        raise TypeError("Atteso un Polinomio di Frazioni.polynomial.")
+    termini: list[dict] = []
+    for grado, coefficiente in pol.termini():
+        if coefficiente == 0:
+            continue
+        if grado == 0:
+            termini.append(numero(coefficiente))
+        else:
+            termini.append(monomio(coefficiente, pol.variabile, grado))
+    if not termini:
+        return numero(0)
+    if len(termini) == 1:
+        return termini[0]
+    return polinomio(termini, pol.variabile)
+
+
+def da_nodo_a_dizionario(nodo: Any, variabile: str = "x") -> dict:
+    """Converte un AST ``Motore`` in nodo ``metodi`` tramite ``Frazioni``.
+
+    Parametri:
+        nodo: Any - AST simbolico di ``Motore.nodi``.
+        variabile: str - Variabile rispetto a cui leggere il polinomio.
+
+    Restituisce:
+        dict - Nodo ``numero``, ``monomio`` oppure ``polinomio``.
+
+    Esempio:
+        da_nodo_a_dizionario(parse("2x+3"))
+    """
+    from Frazioni.polynomial import da_nodo as _polinomio_da_nodo
+
+    pol = _polinomio_da_nodo(nodo, variabile)
+    if pol is None:
+        raise ValueError(
+            "Il nodo non è un polinomio nella variabile " + variabile + "."
+        )
+    return da_polinomio_a_dizionario(pol)
+
+
+def da_dizionario_a_polinomio(elemento: dict, variabile: str = "x") -> Any:
+    """Converte un nodo ``metodi`` in ``Polinomio`` passando per l'AST Motore.
+
+    Parametri:
+        elemento: dict - Nodo del modello a dizionari di ``metodi``.
+        variabile: str - Variabile rispetto a cui leggere il polinomio.
+
+    Restituisce:
+        Polinomio - Polinomio esatto di ``Frazioni.polynomial``.
+
+    Esempio:
+        da_dizionario_a_polinomio(polinomio([monomio(2, "x", 1), numero(3)]))
+    """
+    from Frazioni.polynomial import da_nodo as _polinomio_da_nodo
+
+    pol = _polinomio_da_nodo(da_dizionario_a_nodo(elemento), variabile)
+    if pol is None:
+        raise ValueError(
+            "Il nodo non è un polinomio nella variabile " + variabile + "."
+        )
+    return pol
+
+
+def _variabili_letterali(valore: object) -> set[str]:
+    """Insieme delle variabili usate dai nodi letterali della struttura."""
+    if isinstance(valore, dict):
+        risultato: set[str] = set()
+        if valore.get("tipo") in ("monomio", "polinomio"):
+            risultato.add(str(valore.get("variabile", "x")))
+        for figlio in valore.values():
+            risultato |= _variabili_letterali(figlio)
+        return risultato
+    if isinstance(valore, (list, tuple)):
+        risultato = set()
+        for figlio in valore:
+            risultato |= _variabili_letterali(figlio)
+        return risultato
+    return set()
+
+
+def _chiave_termine(x: dict) -> tuple[str, int] | None:
+    """Chiave (variabile, grado) di un termine semplice, se combinabile."""
+    tipo = x.get("tipo")
+    if tipo in ("numero", "frac"):
+        return ("", 0)
+    if tipo == "monomio":
+        grado = int(x.get("grado", 0))
+        if grado == 0:
+            return ("", 0)
+        return (str(x.get("variabile", "x")), grado)
+    return None
+
+
+def _coefficiente_termine(x: dict) -> Fraction | None:
+    """Coefficiente esatto di un termine semplice."""
+    tipo = x.get("tipo")
+    if tipo == "numero":
+        return Fraction(x.get("valore", 0))
+    if tipo == "frac":
+        return Fraction(
+            int(x.get("segno", 1)) * int(x.get("n", 0)),
+            int(x.get("d", 1)),
+        )
+    if tipo == "monomio":
+        return Fraction(x.get("coefficiente", 0))
+    return None
+
+
+def _termine_da_coefficiente(coefficiente: Fraction,
+                             chiave: tuple[str, int]) -> dict:
+    """Ricostruisce un termine semplice dalla chiave e dal coefficiente."""
+    variabile, grado = chiave
+    if grado == 0 or not variabile:
+        return numero(coefficiente)
+    return monomio(coefficiente, variabile, grado)
+
+
+def _nega_termine(x: dict) -> dict:
+    """Restituisce una copia del nodo con il segno algebrico invertito."""
+    tipo = x.get("tipo")
+    if tipo == "numero":
+        return numero(-Fraction(x.get("valore", 0)))
+    if tipo == "frac":
+        copia = _copia_elemento(x)
+        copia["segno"] = -int(copia.get("segno", 1))
+        return copia
+    if tipo == "monomio":
+        return monomio(
+            -Fraction(x.get("coefficiente", 0)),
+            x.get("variabile", "x"),
+            int(x.get("grado", 0)),
+        )
+    if tipo == "gruppo":
+        return {**x, "segno": -int(x.get("segno", 1))}
+    if tipo == "polinomio":
+        return {
+            **x,
+            "termini": [_nega_termine(t) for t in x.get("termini", [])],
+        }
+    if tipo == "prodotto":
+        fattori = [_copia_elemento(f) for f in x.get("fattori", [])]
+        if fattori:
+            fattori[0] = _nega_termine(fattori[0])
+        return {"tipo": "prodotto", "fattori": fattori}
+    return _copia_elemento(x)
+
+
+def _moltiplica_semplici(fattori: list[dict]) -> dict | None:
+    """Moltiplica fattori numerici e monomiali in un unico termine."""
+    coefficiente = Fraction(1)
+    variabile: str | None = None
+    grado = 0
+    for fattore in fattori:
+        tipo = fattore.get("tipo")
+        if tipo == "numero":
+            coefficiente *= Fraction(fattore.get("valore", 0))
+        elif tipo == "frac":
+            coefficiente *= Fraction(
+                int(fattore.get("segno", 1)) * int(fattore.get("n", 0)),
+                int(fattore.get("d", 1)),
+            )
+        elif tipo == "monomio":
+            coefficiente *= Fraction(fattore.get("coefficiente", 0))
+            grado_fattore = int(fattore.get("grado", 0))
+            if grado_fattore:
+                nome = str(fattore.get("variabile", "x"))
+                if variabile is None:
+                    variabile = nome
+                elif variabile != nome:
+                    return None
+                grado += grado_fattore
+        else:
+            return None
+    if variabile is None or grado == 0:
+        return numero(coefficiente)
+    return monomio(coefficiente, variabile, grado)
+
+
+def _prodotto_da_fattori(fattori: list[dict]) -> dict:
+    """Ricompone un prodotto riducendo i fattori semplici quando possibile."""
+    if not fattori:
+        return numero(1)
+    semplici = [
+        f for f in fattori if f.get("tipo") in ("numero", "frac", "monomio")
+    ]
+    composti = [
+        f for f in fattori if f.get("tipo") not in ("numero", "frac", "monomio")
+    ]
+    parti: list[dict] = []
+    if semplici:
+        termine = _moltiplica_semplici(semplici)
+        if termine is None:
+            parti.extend(semplici)
+        elif not (
+            termine.get("tipo") == "numero"
+            and termine.get("valore") == 1
+            and composti
+        ):
+            parti.append(termine)
+    parti.extend(composti)
+    if not parti:
+        return numero(1)
+    if len(parti) == 1:
+        return parti[0]
+    return {"tipo": "prodotto", "fattori": parti}
+
+
+def _termini_somma(x: dict) -> list[dict] | None:
+    """Espanse un nodo in termini additivi semplici, se possibile."""
+    tipo = x.get("tipo")
+    if tipo in ("numero", "frac", "monomio"):
+        return [_copia_elemento(x)]
+    if tipo == "gruppo":
+        termini: list[dict] = []
+        segno = int(x.get("segno", 1))
+        for figlio in x.get("elementi", []):
+            parte = _termini_somma(figlio)
+            if parte is None:
+                return None
+            if segno < 0:
+                parte = [_nega_termine(t) for t in parte]
+            termini.extend(parte)
+        return termini
+    if tipo == "polinomio":
+        return [_copia_elemento(t) for t in x.get("termini", [])]
+    if tipo == "prodotto":
+        termine = _moltiplica_semplici(x.get("fattori", []))
+        return [termine] if termine is not None else None
+    return None
+
+
+def _forma_normale_polinomiale(elementi: list[dict]) -> list[dict] | None:
+    """Normalizza un contenitore additivo usando le conversioni esplicite.
+
+    Converte ogni termine in AST ``Motore``, poi in ``Polinomio`` di
+    ``Frazioni``, somma i simili e torna al modello ``metodi``. Restituisce
+    ``None`` quando il contenitore non è un polinomio in una sola variabile.
+    """
+    variabili = _variabili_letterali(elementi)
+    if len(variabili) > 1:
+        return None
+    variabile = next(iter(variabili), "x")
+    from Frazioni.polynomial import Polinomio
+
+    totale = Polinomio((Fraction(0),), variabile)
+    for elemento in elementi:
+        if elemento.get("barrato"):
+            return None
+        try:
+            pol = da_dizionario_a_polinomio(elemento, variabile)
+        except (TypeError, ValueError):
+            return None
+        if pol is None:
+            return None
+        totale = totale.somma(pol)
+    risultato = da_polinomio_a_dizionario(totale)
+    if risultato.get("tipo") == "polinomio":
+        return list(risultato["termini"])
+    return [risultato]
+
+
+def _passo_elemento(x: dict) -> tuple[dict, bool]:
+    """Riduce di un passo un singolo nodo composto (gruppo, polinomio, prodotto)."""
+    tipo = x.get("tipo")
+    if tipo == "gruppo":
+        nuovi, cambiato = _passo_lista(list(x.get("elementi", [])), True)
+        if not nuovi:
+            return numero(0), True
+        if len(nuovi) == 1:
+            figlio = _copia_elemento(nuovi[0])
+            if int(x.get("segno", 1)) < 0:
+                figlio = _nega_termine(figlio)
+            return figlio, True
+        if cambiato:
+            return {**x, "elementi": nuovi}, True
+        return x, False
+    if tipo == "polinomio":
+        nuovi, cambiato = _passo_lista(list(x.get("termini", [])), True)
+        if not nuovi:
+            return numero(0), True
+        if len(nuovi) == 1:
+            return _copia_elemento(nuovi[0]), True
+        if cambiato:
+            return {**x, "termini": nuovi}, True
+        return x, False
+    if tipo == "prodotto":
+        nuovi, cambiato = _passo_lista(list(x.get("fattori", [])), False)
+        if not nuovi:
+            return numero(1), True
+        if len(nuovi) == 1:
+            return _copia_elemento(nuovi[0]), True
+        if cambiato:
+            return {**x, "fattori": nuovi}, True
+        return x, False
+    return x, False
+
+
+def _passo_lista(elementi: list[dict], additiva: bool) -> tuple[list[dict], bool]:
+    """Riduce di un passo una lista additiva (riga, gruppo, polinomio) o moltiplicativa."""
+    elementi = [_copia_elemento(x) for x in elementi]
+
+    # 1. Discesa bottom-up: il primo figlio modificabile determina il passo.
+    for indice, elemento in enumerate(elementi):
+        nuovo, cambiato = _passo_elemento(elemento)
+        if cambiato:
+            elementi[indice] = nuovo
+            return elementi, True
+
+    if additiva:
+        # 2. Rimozione dei termini già barrati.
+        filtrati = [x for x in elementi if not x.get("barrato")]
+        if len(filtrati) != len(elementi):
+            return (filtrati or [numero(0)]), True
+
+        # 3. Barratura di una coppia di monomi opposti.
+        for i in range(len(elementi)):
+            chiave_i = _chiave_termine(elementi[i])
+            if chiave_i is None or elementi[i].get("barrato"):
+                continue
+            for j in range(i + 1, len(elementi)):
+                if _chiave_termine(elementi[j]) != chiave_i:
+                    continue
+                if elementi[j].get("barrato"):
+                    continue
+                if (
+                    _coefficiente_termine(elementi[i])
+                    + _coefficiente_termine(elementi[j])
+                    == 0
+                ):
+                    nuovi = list(elementi)
+                    nuovi[i] = {**elementi[i], "barrato": True}
+                    nuovi[j] = {**elementi[j], "barrato": True}
+                    return nuovi, True
+
+        # 4. Somma di due termini simili.
+        for i in range(len(elementi)):
+            chiave_i = _chiave_termine(elementi[i])
+            if chiave_i is None or elementi[i].get("barrato"):
+                continue
+            for j in range(i + 1, len(elementi)):
+                if _chiave_termine(elementi[j]) != chiave_i:
+                    continue
+                if elementi[j].get("barrato"):
+                    continue
+                somma = (
+                    _coefficiente_termine(elementi[i])
+                    + _coefficiente_termine(elementi[j])
+                )
+                nuovi = list(elementi)
+                if somma == 0:
+                    nuovi[i] = {**elementi[i], "barrato": True}
+                    nuovi[j] = {**elementi[j], "barrato": True}
+                else:
+                    nuovi[i] = _termine_da_coefficiente(somma, chiave_i)
+                    del nuovi[j]
+                return nuovi, True
+
+        # 5. Scioglimento di una parentesi additiva nel contenitore.
+        for indice, elemento in enumerate(elementi):
+            tipo = elemento.get("tipo")
+            if tipo == "gruppo":
+                figli = [
+                    _copia_elemento(f) for f in elemento.get("elementi", [])
+                ]
+                if int(elemento.get("segno", 1)) < 0:
+                    figli = [_nega_termine(f) for f in figli]
+                return elementi[:indice] + figli + elementi[indice + 1:], True
+            if tipo == "polinomio":
+                return (
+                    elementi[:indice]
+                    + [_copia_elemento(t) for t in elemento.get("termini", [])]
+                    + elementi[indice + 1:],
+                    True,
+                )
+
+        # 6. Forma normale tramite le conversioni esplicite Motore/Frazioni.
+        canonica = _forma_normale_polinomiale(elementi)
+        if canonica is not None and canonica != elementi:
+            return canonica, True
+        return elementi, False
+
+    # Contenitore moltiplicativo: prima la distribuzione di un fattore composto.
+    for indice, fattore in enumerate(elementi):
+        termini = _termini_somma(fattore)
+        if termini is None or len(termini) <= 1:
+            continue
+        altri = [x for j, x in enumerate(elementi) if j != indice]
+        espansi: list[dict] = []
+        for termine in termini:
+            fattori = altri[:indice] + [termine] + altri[indice:]
+            espansi.append(_prodotto_da_fattori(fattori))
+        if len(espansi) == 1:
+            return espansi, True
+        return [gruppo(espansi)], True
+
+    # Poi la moltiplicazione dei fattori semplici.
+    if len(elementi) >= 2:
+        termine = _moltiplica_semplici(elementi)
+        if termine is not None:
+            return [termine], True
+    return elementi, False
+
+
+def _passo_polinomiale(v: list[dict]) -> list[dict]:
+    """Esegue un passo didattico polinomiale: distribuzione, barratura, somma."""
+    corrente = [_copia_elemento(x) for x in v]
+    nuovo, _cambiato = _passo_lista(corrente, True)
+    return nuovo
+
+
+# ---------------------------------------------------------------------------
 # Orchestrazione
 # ---------------------------------------------------------------------------
 
 
 def _passo(v: list[dict], tutte: bool) -> list[dict]:
     """Applica la prima trasformazione prioritaria disponibile."""
+    if _contiene_letterali(v):
+        return _passo_polinomiale(v)
     if _completo(v) and v[0].get("tipo") == "frac":
         # Compatibilità con le VLB storiche che attendono un nodo ``numero``:
         # la frazione resta esatta e viene resa ancora come ``mfrac``.
@@ -516,7 +1044,9 @@ def svolgimento_per_priorita(v: list[dict]) -> list[dict]:
 
 
 def _completo(v: list[dict]) -> bool:
-    """Vero solo per un intero o una frazione già ridotta."""
+    """Vero per un intero/frazione ridotta o per una forma polinomiale stabile."""
+    if _contiene_letterali(v):
+        return _passo_polinomiale(v) == v
     if len(v) != 1:
         return False
     x = v[0]
@@ -568,14 +1098,34 @@ def _trova_sottoespressione_piu_profonda(
     return migliore
 
 
+def _prossimo_passo_prodotto(nodo: dict) -> dict:
+    """Riduce un prodotto di un solo passo, conservando i fattori restanti.
+
+    Con più di due fattori esegue la prima moltiplicazione e lascia gli altri
+    fattori ai passaggi successivi; con uno o due fattori chiude il prodotto.
+    """
+    fattori = list(nodo.get("fattori", []))
+    if len(fattori) <= 2:
+        return _nodo_numerico(valore_elemento(nodo))
+    parziale = Fraction(valore_elemento(fattori[0])) * Fraction(
+        valore_elemento(fattori[1])
+    )
+    return {
+        "tipo": "prodotto",
+        "fattori": [_nodo_numerico(parziale), *fattori[2:]],
+    }
+
+
 def svolgimento_gerarchico_ast(v: list[dict]) -> list[dict]:
     """Esegue un passo di svolgimento gerarchico bottom-up.
 
     Cerca la sotto-espressione più profonda dell'albero (gruppi e prodotti
-    annidati a qualsiasi livello), la risolve in un nodo numerico esatto e ne
-    sostituisce il valore al posto del fattore originario nella riga genitore.
-    Quando non restano sotto-espressioni applica la PRIORITÀ ALGEBRICA alla
-    riga corrente. Non presuppone alcuna forma specifica di espressione.
+    annidati a qualsiasi livello) e la riduce di un solo passo: un prodotto con
+    più fattori viene moltiplicato progressivamente, conservando i fattori
+    restanti, invece di essere collassato in un colpo solo. Il valore ottenuto
+    sostituisce il fattore originario nella riga genitore. Quando non restano
+    sotto-espressioni applica la PRIORITÀ ALGEBRICA alla riga corrente. Non
+    presuppone alcuna forma specifica di espressione.
 
     Parametri:
         v: list[dict] - Vettore corrente dell'espressione.
@@ -587,10 +1137,15 @@ def svolgimento_gerarchico_ast(v: list[dict]) -> list[dict]:
         svolgimento_gerarchico_ast([gruppo([numero(2), numero(3)])])
     """
     corrente = [_copia_elemento(x) for x in v]
+    if _contiene_letterali(corrente):
+        return _passo_polinomiale(corrente)
     trovato = _trova_sottoespressione_piu_profonda(corrente)
     if trovato is not None:
         _profondita, contenitore, indice, nodo = trovato
-        contenitore[indice] = _nodo_numerico(valore_elemento(nodo))
+        if nodo.get("tipo") == "prodotto":
+            contenitore[indice] = _prossimo_passo_prodotto(nodo)
+        else:
+            contenitore[indice] = _nodo_numerico(valore_elemento(nodo))
         return _normalizza_vuoti(corrente)
     return _passo(corrente, tutte=True)
 

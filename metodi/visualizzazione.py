@@ -155,6 +155,60 @@ def _mostra_numero(x: Any) -> str:
     return corpo
 
 
+def _mostra_parte_letterale(variabile: str, grado: int) -> str:
+    """Rende la parte letterale di un monomio: ``x`` oppure ``x^n``."""
+    if grado <= 0:
+        return ""
+    if grado == 1:
+        return "<mi>" + variabile + "</mi>"
+    return "<msup><mi>" + variabile + "</mi>" + mn(grado) + "</msup>"
+
+
+def _mostra_monomio(x: dict) -> tuple[int, str]:
+    """Rende un monomio; restituisce segno e corpo senza il segno iniziale."""
+    coefficiente = Fraction(x.get("coefficiente", 0))
+    grado = int(x.get("grado", 0))
+    variabile = str(x.get("variabile", "x"))
+    segno = -1 if coefficiente < 0 else 1
+    assoluto = abs(coefficiente)
+    parti: list[str] = []
+    if grado == 0 or assoluto != 1:
+        parti.append(mn(assoluto))
+    letterale = _mostra_parte_letterale(variabile, grado)
+    if letterale:
+        parti.append(letterale)
+    if len(parti) > 1:
+        corpo = mo("⋅").join(parti)
+    elif parti:
+        corpo = parti[0]
+    else:
+        corpo = mn(0)
+    return segno, corpo
+
+
+def _mostra_polinomio(x: dict) -> tuple[int, str]:
+    """Rende un polinomio; restituisce segno del primo termine e corpo."""
+    parti: list[str] = []
+    segno_primo = 1
+    for indice, termine in enumerate(x.get("termini", [])):
+        tipo = termine.get("tipo")
+        if tipo == "monomio":
+            segno, corpo = _mostra_monomio(termine)
+        elif tipo == "numero":
+            valore = termine.get("valore", 0)
+            segno = -1 if valore < 0 else 1
+            corpo = mn(abs(valore))
+        else:
+            segno, corpo = 1, mostra_espressione([termine], contenitore=False)
+        if indice:
+            parti.append(mo("−" if segno < 0 else "+"))
+            parti.append(corpo)
+        else:
+            segno_primo = segno
+            parti.append(corpo)
+    return segno_primo, "".join(parti) if parti else mn(0)
+
+
 def _mostra_prodotto(x: dict) -> str:
     """Rende in MathML un nodo prodotto con fattori interi o frazionari."""
     parti = []
@@ -165,6 +219,16 @@ def _mostra_prodotto(x: dict) -> str:
         elif tipo == "prodotto":
             resa = _mostra_prodotto(fattore)
             parti.append(barrato(resa) if fattore.get("barrato") else resa)
+        elif tipo == "monomio":
+            segno, resa = _mostra_monomio(fattore)
+            if indice > 0 and segno < 0:
+                resa = parentesi(mo("−") + resa)
+            parti.append(resa)
+        elif tipo == "polinomio":
+            segno, resa = _mostra_polinomio(fattore)
+            if segno < 0:
+                resa = mo("−") + resa
+            parti.append(parentesi(resa))
         else:
             resa = _mostra_numero(fattore)
             if indice > 0 and _segno_valore(fattore) < 0:
@@ -209,6 +273,10 @@ def mostra_espressione(vettore: list[dict], contenitore: bool = True) -> str:
         elif tipo == "prodotto":
             segno = 1
             corpo = _mostra_prodotto(x)
+        elif tipo == "monomio":
+            segno, corpo = _mostra_monomio(x)
+        elif tipo == "polinomio":
+            segno, corpo = _mostra_polinomio(x)
         else:
             segno = 1
             corpo = str(x)

@@ -212,14 +212,14 @@ Esporre la risoluzione gerarchica bottom-up al motore di generazione automatica 
 - `tests/verifica_modalita_gerarchico_ast.py` ? NUOVO collaudo permanente.
 
 ### Logica
-1. `svolgimento_gerarchico_ast(v)` cerca la sotto-espressione composta (gruppo/prodotto) più profonda, ne calcola il valore esatto e lo sostituisce nella riga genitore; quando l'albero è piatto applica `svolgimento_per_priorita`.
+1. `svolgimento_gerarchico_ast(v)` cerca la sotto-espressione composta (gruppo/prodotto) più profonda e la riduce di un passo: i prodotti con più fattori vengono moltiplicati progressivamente (prima i fattori annidati più profondi, poi una moltiplicazione alla volta conservando i fattori restanti), i gruppi vengono chiusi; il valore sostituisce la sotto-espressione nella riga genitore. Quando l'albero è piatto applica `svolgimento_per_priorita`.
 2. `SOLUTORI_SVOLGIMENTO` è il registro centrale del Core: `passo`, `livelli`, `gerarchico_ast`; `solutore_svolgimento(modalita)` restituisce il solutore o solleva `ValueError`.
 3. `_soluzione_passaggi` usa il registro, quindi i PDF/fascicoli descrivono i passaggi bottom-up dalla sub-espressione più profonda alla radice.
 4. `REGISTRO_RISOLUTORI` in `risolutore_gerarchico_ast.py` collega `"gerarchico_ast"` a `risolvi_albero_gerarchico`.
 5. Retro-compatibilità: `passo` e `livelli` restano mappati alle stesse funzioni di prima.
 
 ### Verifiche eseguite
-- `python -B tests/verifica_modalita_gerarchico_ast.py` ? PASS (`23 controlli, 0 errori`): registro, bottom-up, retro-compatibilità, composizione soluzioni ed esecuzione end-to-end di un `.vlib`.
+- `python -B tests/verifica_modalita_gerarchico_ast.py` ? PASS (`31 controlli, 0 errori`): registro, bottom-up, riduzione progressiva dei prodotti, 3 livelli di moltiplicazione, retro-compatibilità, composizione soluzioni ed esecuzione end-to-end di un `.vlib`.
 - `python verifichissimo.py --check` ? PASS: `dependencies: true`, moduli importati, `avvisi: []`.
 
 ## Collaudo finale di non-regressione (2026-12-05)
@@ -229,7 +229,7 @@ Tutta la suite richiesta è verde:
 - `python verifichissimo.py --check` ? PASS: `dependencies: true`, tutti i moduli caricati, `avvisi: []` (0 errori).
 - `python -B tests/verifica_risolutore_gerarchico_ast.py` ? PASS (127 controlli, 0 errori).
 - `python -B tests/verifica_conservazione_righe_gui.py` ? PASS (10 controlli, 0 errori).
-- `python -B tests/verifica_modalita_gerarchico_ast.py` ? PASS (23 controlli, 0 errori).
+- `python -B tests/verifica_modalita_gerarchico_ast.py` ? PASS (31 controlli, 0 errori).
 - `python -B tests/verifica_D2_disequazioni_fratte.py` ? OK (36 casi, 134 controlli, 0 errori).
 - `python -B tests/test_vlib-v4.py` ? PASS (6 librerie `.vlib` validate su 6; con `PYTHONIOENCODING=utf-8` per la console Windows cp1252).
 

@@ -17,7 +17,7 @@ Questo documento definisce i moduli, le classi e le funzioni del motore matemati
   - `calcola_risultato()`
   - Funzioni di scomposizione polinomiale e manipolazione frazioni.
 - **Vincolo**: Vietata qualsiasi alterazione delle firme o dei valori di ritorno dei dizionari AST.
-- **Estensioni additive (2026-12-05)**: `svolgimento_gerarchico_ast()`, `solutore_svolgimento()` e il registro `SOLUTORI_SVOLGIMENTO` (chiavi `passo`, `livelli`, `gerarchico_ast`). Le funzioni e le firme preesistenti, inclusi `svolgimento_stesso_livello` e `_soluzione_passaggi`, restano invariate per le modalità storiche.
+- **Estensioni additive (2026-12-05)**: `svolgimento_gerarchico_ast()` (riduzione progressiva di gruppi e prodotti, un passo alla volta), `solutore_svolgimento()` e il registro `SOLUTORI_SVOLGIMENTO` (chiavi `passo`, `livelli`, `gerarchico_ast`). Le funzioni e le firme preesistenti, inclusi `svolgimento_stesso_livello` e `_soluzione_passaggi`, restano invariate per le modalità storiche.
 
 ---
 

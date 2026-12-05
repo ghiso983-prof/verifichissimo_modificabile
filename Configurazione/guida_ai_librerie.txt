@@ -101,6 +101,48 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       gruppo([numero(2), numero(3)], segno=-1)
 - Dichiarazione: `METODO gruppo DA metodi.calcoli`
 
+### monomio
+- Firma: `coefficiente: int | Fraction, variabile: str='x', grado: int=1 -> dict`
+- Docstring:
+  Crea un nodo monomio letterale con coefficiente esatto.
+  
+  Il coefficiente resta un intero quando il denominatore è uno, altrimenti
+  viene conservato come ``Fraction``; la parte letterale è descritta da
+  ``variabile`` e da ``grado`` (esponente intero non negativo).
+  
+  Parametri:
+      coefficiente: int | Fraction - Coefficiente numerico del monomio.
+      variabile: str - Lettera del monomio (predefinita ``x``).
+      grado: int - Esponente intero non negativo della lettera.
+  
+  Restituisce:
+      dict - Nodo del tipo ``monomio`` con ``coefficiente``, ``variabile``
+      e ``grado``.
+  
+  Esempio:
+      monomio(3, "x", 2) restituisce il monomio 3x².
+- Dichiarazione: `METODO monomio DA metodi.calcoli`
+
+### polinomio
+- Firma: `termini: list[dict], variabile: str='x' -> dict`
+- Docstring:
+  Crea un nodo polinomio a partire dai suoi termini additivi.
+  
+  I termini restano nell'ordine ricevuto: la somma dei simili e la
+  barratura degli opposti sono passaggi didattici dello svolgimento, non
+  della costruzione del nodo.
+  
+  Parametri:
+      termini: list[dict] - Nodi ``monomio`` oppure ``numero``.
+      variabile: str - Lettera principale del polinomio (predefinita ``x``).
+  
+  Restituisce:
+      dict - Nodo del tipo ``polinomio`` con la lista dei termini.
+  
+  Esempio:
+      polinomio([monomio(2, "x", 1), numero(3)]) restituisce 2x + 3.
+- Dichiarazione: `METODO polinomio DA metodi.calcoli`
+
 ### valore_elemento
 - Firma: `elemento: int | Fraction | dict -> int | Fraction`
 - Docstring:
@@ -276,6 +318,44 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       genera_prodotto_interi(-10, 10, True)
 - Dichiarazione: `METODO genera_prodotto_interi DA metodi.generazione`
 
+### genera_monomio
+- Firma: `variabile: str='x', max_grado: int=3, max_coeff: int=9 -> dict`
+- Docstring:
+  Genera un monomio letterale casuale a coefficiente non nullo.
+  
+  Parametri:
+      variabile: str - Lettera del monomio.
+      max_grado: int - Esponente massimo incluso (0 ammesso).
+      max_coeff: int - Valore assoluto massimo del coefficiente.
+  
+  Restituisce:
+      dict - Nodo ``monomio`` pronto per un'espressione letterale.
+  
+  Esempio:
+      genera_monomio("x", max_grado=3, max_coeff=9)
+- Dichiarazione: `METODO genera_monomio DA metodi.generazione`
+
+### genera_polinomio
+- Firma: `variabile: str='x', numero_termini: int=2, max_grado: int=2 -> dict`
+- Docstring:
+  Genera un polinomio casuale con termini di gradi distinti.
+  
+  I gradi vengono estratti senza ripetizione da ``0..max_grado`` e ordinati
+  dal più alto al più basso; ogni termine ha coefficiente non nullo in
+  ``[-9, 9]``. Il numero di termini non può superare ``max_grado + 1``.
+  
+  Parametri:
+      variabile: str - Lettera del polinomio.
+      numero_termini: int - Numero di termini da generare.
+      max_grado: int - Grado massimo incluso.
+  
+  Restituisce:
+      dict - Nodo ``polinomio`` con termini monomiali distinti.
+  
+  Esempio:
+      genera_polinomio("x", numero_termini=2, max_grado=2)
+- Dichiarazione: `METODO genera_polinomio DA metodi.generazione`
+
 ### genera_espressione
 - Firma: `rmin: int=-20, rmax: int=20, nmin: int=-10, nmax: int=10, numero_numeri: int=4, numeri_moltiplicati: int=1, escludi_zero: bool=True, risultato: int | Fraction | None=None, tipo_numero: str='interi', max_den: int=60 -> list[dict]`
 - Docstring:
@@ -369,6 +449,73 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
 - Dichiarazione: `METODO crea_esercizio DA metodi.generazione`
 
 ## metodi/svolgimento.py
+### da_dizionario_a_nodo
+- Firma: `elemento: dict -> Any`
+- Docstring:
+  Converte un nodo del modello ``metodi`` nell'AST simbolico ``Motore``.
+  
+  È la conversione esplicita richiesta dal contratto di architettura: nessuna
+  struttura dati passa da un motore all'altro senza questa funzione. Supporta
+  ``numero``, ``frac``, ``monomio``, ``polinomio``, ``gruppo`` e ``prodotto``.
+  
+  Parametri:
+      elemento: dict - Nodo del modello a dizionari di ``metodi``.
+  
+  Restituisce:
+      Any - Nodo AST di ``Motore.nodi`` (``Numero``, ``Variabile``,
+      ``Operazione`` oppure ``Gruppo``).
+  
+  Esempio:
+      da_dizionario_a_nodo(monomio(2, "x", 1))
+- Dichiarazione: `METODO da_dizionario_a_nodo DA metodi.svolgimento`
+
+### da_polinomio_a_dizionario
+- Firma: `pol: Any -> dict`
+- Docstring:
+  Converte un ``Polinomio`` di ``Frazioni`` in nodo del modello ``metodi``.
+  
+  Parametri:
+      pol: Polinomio - Polinomio esatto di ``Frazioni.polynomial``.
+  
+  Restituisce:
+      dict - Nodo ``numero``, ``monomio`` oppure ``polinomio`` equivalente.
+  
+  Esempio:
+      da_polinomio_a_dizionario(Polinomio((Fraction(3), Fraction(2))))
+- Dichiarazione: `METODO da_polinomio_a_dizionario DA metodi.svolgimento`
+
+### da_nodo_a_dizionario
+- Firma: `nodo: Any, variabile: str='x' -> dict`
+- Docstring:
+  Converte un AST ``Motore`` in nodo ``metodi`` tramite ``Frazioni``.
+  
+  Parametri:
+      nodo: Any - AST simbolico di ``Motore.nodi``.
+      variabile: str - Variabile rispetto a cui leggere il polinomio.
+  
+  Restituisce:
+      dict - Nodo ``numero``, ``monomio`` oppure ``polinomio``.
+  
+  Esempio:
+      da_nodo_a_dizionario(parse("2x+3"))
+- Dichiarazione: `METODO da_nodo_a_dizionario DA metodi.svolgimento`
+
+### da_dizionario_a_polinomio
+- Firma: `elemento: dict, variabile: str='x' -> Any`
+- Docstring:
+  Converte un nodo ``metodi`` in ``Polinomio`` passando per l'AST Motore.
+  
+  Parametri:
+      elemento: dict - Nodo del modello a dizionari di ``metodi``.
+      variabile: str - Variabile rispetto a cui leggere il polinomio.
+  
+  Restituisce:
+      Polinomio - Polinomio esatto di ``Frazioni.polynomial``.
+  
+  Esempio:
+      da_dizionario_a_polinomio(polinomio([monomio(2, "x", 1), numero(3)]))
+- Dichiarazione: `METODO da_dizionario_a_polinomio DA metodi.svolgimento`
+
 ### svolgimento_passo_passo
 - Firma: `v: list[dict] -> list[dict]`
 - Docstring:
@@ -414,10 +561,12 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
   Esegue un passo di svolgimento gerarchico bottom-up.
   
   Cerca la sotto-espressione più profonda dell'albero (gruppi e prodotti
-  annidati a qualsiasi livello), la risolve in un nodo numerico esatto e ne
-  sostituisce il valore al posto del fattore originario nella riga genitore.
-  Quando non restano sotto-espressioni applica la PRIORITÀ ALGEBRICA alla
-  riga corrente. Non presuppone alcuna forma specifica di espressione.
+  annidati a qualsiasi livello) e la riduce di un solo passo: un prodotto con
+  più fattori viene moltiplicato progressivamente, conservando i fattori
+  restanti, invece di essere collassato in un colpo solo. Il valore ottenuto
+  sostituisce il fattore originario nella riga genitore. Quando non restano
+  sotto-espressioni applica la PRIORITÀ ALGEBRICA alla riga corrente. Non
+  presuppone alcuna forma specifica di espressione.
   
   Parametri:
       v: list[dict] - Vettore corrente dell'espressione.

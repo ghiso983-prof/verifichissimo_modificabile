@@ -11,7 +11,9 @@ from .calcoli import (
     calcolo_totale,
     frazione_nodo,
     gruppo,
+    monomio,
     numero,
+    polinomio,
     prodotto,
     valore_elemento,
 )
@@ -259,6 +261,71 @@ def genera_prodotto_interi(minimo: int = -10, massimo: int = 10,
         genera_intero(minimo, massimo, escludi_zero),
         genera_intero(minimo, massimo, escludi_zero),
     )
+
+
+def genera_monomio(variabile: str = "x", max_grado: int = 3,
+                   max_coeff: int = 9) -> dict:
+    """Genera un monomio letterale casuale a coefficiente non nullo.
+
+    Parametri:
+        variabile: str - Lettera del monomio.
+        max_grado: int - Esponente massimo incluso (0 ammesso).
+        max_coeff: int - Valore assoluto massimo del coefficiente.
+
+    Restituisce:
+        dict - Nodo ``monomio`` pronto per un'espressione letterale.
+
+    Esempio:
+        genera_monomio("x", max_grado=3, max_coeff=9)
+    """
+    if not isinstance(variabile, str) or not variabile:
+        raise ValueError("variabile deve essere una stringa non vuota.")
+    if isinstance(max_grado, bool) or not isinstance(max_grado, int) or max_grado < 0:
+        raise ValueError("max_grado deve essere un intero non negativo.")
+    if isinstance(max_coeff, bool) or not isinstance(max_coeff, int) or max_coeff <= 0:
+        raise ValueError("max_coeff deve essere un intero positivo.")
+    grado = random.randint(0, max_grado)
+    coefficiente = casuale_intero(-max_coeff, max_coeff, escludi_zero=True)
+    return monomio(coefficiente, variabile, grado)
+
+
+def genera_polinomio(variabile: str = "x", numero_termini: int = 2,
+                     max_grado: int = 2) -> dict:
+    """Genera un polinomio casuale con termini di gradi distinti.
+
+    I gradi vengono estratti senza ripetizione da ``0..max_grado`` e ordinati
+    dal più alto al più basso; ogni termine ha coefficiente non nullo in
+    ``[-9, 9]``. Il numero di termini non può superare ``max_grado + 1``.
+
+    Parametri:
+        variabile: str - Lettera del polinomio.
+        numero_termini: int - Numero di termini da generare.
+        max_grado: int - Grado massimo incluso.
+
+    Restituisce:
+        dict - Nodo ``polinomio`` con termini monomiali distinti.
+
+    Esempio:
+        genera_polinomio("x", numero_termini=2, max_grado=2)
+    """
+    if not isinstance(variabile, str) or not variabile:
+        raise ValueError("variabile deve essere una stringa non vuota.")
+    if isinstance(max_grado, bool) or not isinstance(max_grado, int) or max_grado < 0:
+        raise ValueError("max_grado deve essere un intero non negativo.")
+    if isinstance(numero_termini, bool) or not isinstance(numero_termini, int):
+        raise ValueError("numero_termini deve essere un intero.")
+    if numero_termini < 1:
+        raise ValueError("numero_termini deve essere almeno 1.")
+    if numero_termini > max_grado + 1:
+        raise ValueError(
+            "numero_termini non può superare max_grado + 1 senza gradi ripetuti."
+        )
+    gradi = sorted(random.sample(range(max_grado + 1), numero_termini), reverse=True)
+    termini = [
+        monomio(casuale_intero(-9, 9, escludi_zero=True), variabile, grado)
+        for grado in gradi
+    ]
+    return polinomio(termini, variabile)
 
 
 def _genera_espressione_frazioni(nmin: int, nmax: int, numero_numeri: int,

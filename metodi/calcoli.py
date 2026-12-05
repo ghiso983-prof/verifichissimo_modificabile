@@ -127,6 +127,75 @@ def gruppo(elementi: list[dict], segno: int = 1) -> dict:
     }
 
 
+def monomio(coefficiente: int | Fraction, variabile: str = "x",
+            grado: int = 1) -> dict:
+    """Crea un nodo monomio letterale con coefficiente esatto.
+
+    Il coefficiente resta un intero quando il denominatore è uno, altrimenti
+    viene conservato come ``Fraction``; la parte letterale è descritta da
+    ``variabile`` e da ``grado`` (esponente intero non negativo).
+
+    Parametri:
+        coefficiente: int | Fraction - Coefficiente numerico del monomio.
+        variabile: str - Lettera del monomio (predefinita ``x``).
+        grado: int - Esponente intero non negativo della lettera.
+
+    Restituisce:
+        dict - Nodo del tipo ``monomio`` con ``coefficiente``, ``variabile``
+        e ``grado``.
+
+    Esempio:
+        monomio(3, "x", 2) restituisce il monomio 3x².
+    """
+    if isinstance(coefficiente, bool) or not isinstance(coefficiente, (int, Fraction)):
+        raise TypeError("Il coefficiente del monomio deve essere int o Fraction.")
+    if not isinstance(variabile, str) or not variabile:
+        raise ValueError("La variabile del monomio deve essere una stringa non vuota.")
+    if isinstance(grado, bool) or not isinstance(grado, int) or grado < 0:
+        raise ValueError("Il grado del monomio deve essere un intero non negativo.")
+    valore = Fraction(coefficiente)
+    return {
+        "tipo": "monomio",
+        "coefficiente": int(valore) if valore.denominator == 1 else valore,
+        "variabile": variabile,
+        "grado": grado,
+    }
+
+
+def polinomio(termini: list[dict], variabile: str = "x") -> dict:
+    """Crea un nodo polinomio a partire dai suoi termini additivi.
+
+    I termini restano nell'ordine ricevuto: la somma dei simili e la
+    barratura degli opposti sono passaggi didattici dello svolgimento, non
+    della costruzione del nodo.
+
+    Parametri:
+        termini: list[dict] - Nodi ``monomio`` oppure ``numero``.
+        variabile: str - Lettera principale del polinomio (predefinita ``x``).
+
+    Restituisce:
+        dict - Nodo del tipo ``polinomio`` con la lista dei termini.
+
+    Esempio:
+        polinomio([monomio(2, "x", 1), numero(3)]) restituisce 2x + 3.
+    """
+    if not isinstance(termini, list):
+        raise TypeError("I termini del polinomio devono essere una lista.")
+    if not isinstance(variabile, str) or not variabile:
+        raise ValueError("La variabile del polinomio deve essere una stringa non vuota.")
+    copiati: list[dict] = []
+    for termine in termini:
+        if not isinstance(termine, dict):
+            raise TypeError("Ogni termine del polinomio deve essere un dizionario.")
+        if termine.get("tipo") not in ("monomio", "numero", "frac"):
+            raise ValueError(
+                "Un polinomio accetta solo termini monomio, numero o frac, non "
+                + str(termine.get("tipo"))
+            )
+        copiati.append(_copia_elemento(termine))
+    return {"tipo": "polinomio", "variabile": variabile, "termini": copiati}
+
+
 def _copia_elemento(x: dict) -> dict:
     tipo = x["tipo"]
     if tipo == "numero":
@@ -142,6 +211,14 @@ def _copia_elemento(x: dict) -> dict:
         copia = prodotto(*x["fattori"])
     elif tipo == "gruppo":
         copia = gruppo(x["elementi"], x.get("segno", 1))
+    elif tipo == "monomio":
+        copia = monomio(
+            x.get("coefficiente", 0),
+            x.get("variabile", "x"),
+            int(x.get("grado", 0)),
+        )
+    elif tipo == "polinomio":
+        copia = polinomio(x.get("termini", []), x.get("variabile", "x"))
     else:
         raise ValueError("Tipo di elemento non riconosciuto: " + str(tipo))
     if x.get("barrato"):
@@ -194,6 +271,16 @@ def _valore_intero_elemento(x: object) -> int | Fraction:
             valore = calcolo_totale(x["elementi"])
             if x.get("segno", 1) < 0:
                 valore = -valore
+        elif tipo == "monomio":
+            if int(x.get("grado", 0)) != 0:
+                raise TypeError(
+                    "Il monomio è letterale: serve un valore per la variabile."
+                )
+            valore = Fraction(x.get("coefficiente", 0))
+        elif tipo == "polinomio":
+            raise TypeError(
+                "Il polinomio è letterale: serve un valore per la variabile."
+            )
         else:
             raise TypeError("Elemento non appartenente al generatore corrente.")
     elif isinstance(x, int) and not isinstance(x, bool):
