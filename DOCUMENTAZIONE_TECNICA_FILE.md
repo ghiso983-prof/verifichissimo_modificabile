@@ -4,7 +4,7 @@ Documento tecnico permanente del progetto (merge Verifichissimo + StudioEspressi
 Aggiornare questo file durante il lavoro: ogni modifica/correzione/scoperta va registrata.
 
 ## Stato aggiornamento
-- Data ultimo aggiornamento: 2026-12-04 (intervento correttivo layout “Genera esercizi”)
+- Data ultimo aggiornamento: 2026-12-05 (verifica GUI e aggiornamento percorsi ufficiali dei motori in `core/`)
 - Cartella di lavoro: `C:\Users\ghiso\OneDrive\Documents\verifichissimo\verifichissimo_modificabile`
 - Regola: non inventare; distinguere VERIFICATO / PARZIALMENTE VERIFICATO / DA VERIFICARE / PRESUMIBILMENTE NON UTILIZZATO / NECESSARIO.
 
@@ -49,8 +49,8 @@ Aggiornare questo file durante il lavoro: ogni modifica/correzione/scoperta va r
 ### Impaginazione/output
 - `Impaginazione/generatore_pdf.py` ? VERIFICATO/NECESSARIO. Genera PDF verifiche/raccolte.
 - `Impaginazione/layout_anteprima.py`, `layout_soluzioni.py`, `riepilogo_facilitati.py` ? PARZIALMENTE VERIFICATO.
-- `motore_esercizi.py` ? VERIFICATO/NECESSARIO. Serializzazione/HTML raccolta; usato da services/UI.
-- `motore_verifica.py` ? PARZIALMENTE VERIFICATO/NECESSARIO.
+- `core/motore_esercizi.py` ? VERIFICATO. Percorso ufficiale del motore esercizi: serializzazione/HTML raccolta; importato da services/UI tramite `core.motore_esercizi`.
+- `core/motore_verifica.py` ? VERIFICATO. Percorso ufficiale del motore verifica: impaginazione HTML/PDF usata da `Impaginazione/*` tramite `core.motore_verifica`.
 
 ### StudioEspressioni (sorgente integrato)
 - `generatore grafico librerie.py` ? VERIFICATO/PARZIALMENTE VERIFICATO/NECESSARIO. Monolite storico con logica/GUI StudioEspressioni. Modifica tecnica indispensabile: estratta GUI principale riusabile in `StudioEspressioniWidget(QWidget)`; `StudioEspressioniWindow(QMainWindow)` mantenuta come wrapper standalone per compatibilit? (`main()` invariato come comportamento). Aggiunto `imposta_cartella_librerie()` per puntare alla cartella librerie dell'app. Nessuna riscrittura algoritmica.
@@ -80,6 +80,7 @@ Aggiornare questo file durante il lavoro: ogni modifica/correzione/scoperta va r
 
 ## Verifiche eseguite
 - `python verifichissimo.py --check` ? PASS. `dependencies: true`, `libraries: 5`, moduli importati OK (include `ui.exercises_tab`, `ui.main_window`).
+- `python verifichissimo.py --check` (riverifica 2026-12-05) ? PASS con **0 errori**: `dependencies: true`, moduli importati OK (inclusi `core.motore_verifica`, `services.esercizi`, `ui.exercises_tab`, `ui.main_window`), `avvisi: []`.
 - `python -c "from studio_espressioni import StudioEspressioniWidget, StudioEspressioniWindow; print('ok', StudioEspressioniWidget.__name__)"` ? PASS.
 - Smoke GUI offscreen: `QT_QPA_PLATFORM=offscreen` + creazione `QApplication`, `V2Services`, `ExercisesTab` ? PASS (`ok True StudioEspressioniWidget`).
 - Smoke compatibilit? VLB generato da Studio: costruzione blocco con `_blocco_esercizio_vlib`, parsing con `analizza_testo` reale, esecuzione con `EsecutoreLibrerieVlb.funzione(... )()` ? PASS (genera testo/soluzione/risultato).

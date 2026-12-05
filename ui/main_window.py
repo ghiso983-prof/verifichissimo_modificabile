@@ -9,6 +9,7 @@ from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -89,6 +90,25 @@ def area_scorrevole(widget: QWidget) -> QScrollArea:
     area.setWidgetResizable(True)
     area.setWidget(widget)
     return area
+
+
+def applica_foglio_stile_radice() -> None:
+    """Applica ``stile_moderno.qss`` dalla radice se non è già attivo.
+
+    ``verifichissimo.py`` imposta lo stile a livello di QApplication prima di
+    creare la finestra; questa funzione rende ``MainWindow`` utilizzabile anche
+    da sola (test, finestre secondarie) senza sovrascrivere uno stile già
+    applicato.
+    """
+    app = QApplication.instance()
+    if app is None or app.styleSheet():
+        return
+    percorso = ROOT / "stile_moderno.qss"
+    try:
+        if percorso.is_file():
+            app.setStyleSheet(percorso.read_text(encoding="utf-8"))
+    except OSError:
+        pass
 
 
 def conferma_spazio(parent: QWidget, verifiche: list, cfg: ConfigurazioneGenerazione) -> bool:
@@ -1558,6 +1578,7 @@ class ModifyTab(QWidget):
 class MainWindow(FinestraProporzionale):
     def __init__(self, percorso_configurazione=CONFIG_PATH) -> None:
         super().__init__()
+        applica_foglio_stile_radice()
         self.setWindowTitle("Verifichissimo v2")
         self.configura_dimensioni(1320, 860, frazione=0.95)
         self.services = V2Services()

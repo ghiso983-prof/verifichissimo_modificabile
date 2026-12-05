@@ -60,3 +60,11 @@ Quando un utente chiede un intervento nel codice:
 3. **Verifica Obbligatoria**:
    - Dopo ogni modifica, esegui sempre il comando di collaudo:
      `python verifichissimo.py --check`
+
+---
+
+## 4. Stato della Migrazione dei Motori (COMPLETATO)
+
+- **Migrazione in `core/` COMPLETATA**: `motore_esercizi.py` e `motore_verifica.py` risiedono in `core/` e sono importati come `core.motore_esercizi` / `core.motore_verifica` dalla UI e dai servizi.
+- **Collaudo superato**: `python verifichissimo.py --check` → **0 errori** (dipendenze OK, tutti i moduli caricati, nessun avviso).
+- **Radice immutabile**: la cartella `metodi/`, `studio_espressioni.py` e `generatore grafico librerie.py` restano nella radice del progetto; non vanno spostati né rinominati.

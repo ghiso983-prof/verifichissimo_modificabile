@@ -52,7 +52,19 @@ Questo documento definisce i moduli, le classi e le funzioni del motore matemati
 
 ---
 
-## 5. Protocollo di Modifica in Caso di Necessità Estrema
+## 5. Immutabilità della Radice del Progetto (RICONFERMATA)
+
+I seguenti elementi devono restare nella radice del progetto, con percorso e nome invariati:
+
+- `metodi/` (pacchetto: `__init__.py`, `calcoli.py`, `generazione.py`, `svolgimento.py`, `visualizzazione.py`)
+- `studio_espressioni.py`
+- `generatore grafico librerie.py`
+
+**Vincolo**: vietato spostare, rinominare o eliminare questi elementi. Eventuali refactor devono essere realizzati senza cambiarne la posizione nella radice.
+
+---
+
+## 6. Protocollo di Modifica in Caso di Necessità Estrema
 Se un bug richiede tassativamente la modifica di una funzione in questo registro:
 1. Creare una funzione wrapper dedicata nella UI (`ui/helpers.py`) invece di toccare il Core.
 2. Eseguire sempre il test suite automatico:
