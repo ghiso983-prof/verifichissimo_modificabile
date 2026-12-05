@@ -36,6 +36,15 @@ class EsercizioVlb:
     dati: dict[str, Any]
     codice: str
 
+    @property
+    def difficolta(self) -> str:
+        """Alias semantico di ``livello`` (metadato di difficoltà VLIB)."""
+        return self.livello
+
+    @difficolta.setter
+    def difficolta(self, valore: str) -> None:
+        self.livello = valore
+
 
 @dataclass
 class LibreriaVlb:
@@ -119,7 +128,7 @@ def analizza_testo(testo: str, percorso: Path) -> LibreriaVlb:
         elif riga.startswith("ESERCIZIO "):
             nome_es = riga[len("ESERCIZIO "):].strip()
             desc_es = ""
-            livello = ""
+            difficolta = ""
             dati: dict[str, Any] = {}
             codice_righe: list[str] = []
             while indice < len(righe):
@@ -129,8 +138,8 @@ def analizza_testo(testo: str, percorso: Path) -> LibreriaVlb:
                     break
                 if s.startswith("DESCRIZIONE "):
                     desc_es = _testo(s[len("DESCRIZIONE "):])
-                elif s.startswith("LIVELLO "):
-                    livello = s.split(None, 1)[1].strip()
+                elif s.startswith("LIVELLO ") or s.startswith("DIFFICOLTA "):
+                    difficolta = s.split(None, 1)[1].strip()
                 elif s == "DATI":
                     while indice < len(righe):
                         ds = righe[indice]
@@ -147,9 +156,9 @@ def analizza_testo(testo: str, percorso: Path) -> LibreriaVlb:
                         if cs == "FINE CODICE":
                             break
                         codice_righe.append(cs)
-            if not nome_es or not desc_es or not livello or not codice_righe:
+            if not nome_es or not desc_es or not difficolta or not codice_righe:
                 raise ErroreLibreriaVlb("metadati o codice esercizio mancanti")
-            esercizi.append(EsercizioVlb(nome_es, desc_es, livello, dati, "\n".join(codice_righe)))
+            esercizi.append(EsercizioVlb(nome_es, desc_es, difficolta, dati, "\n".join(codice_righe)))
         elif riga.startswith("METODI INTERNI"):
             raise ErroreLibreriaVlb("METODI INTERNI non ammessi in una libreria VLB pulita")
 
@@ -262,17 +271,17 @@ def carica_libreria_vlib(
     )
     raggruppati: dict[str, list[EsercizioVlb]] = {}
     for esercizio in libreria.esercizi:
-        raggruppati.setdefault(esercizio.livello.lower(), []).append(esercizio)
-    for livello, elementi in raggruppati.items():
+        raggruppati.setdefault(esercizio.difficolta.lower(), []).append(esercizio)
+    for difficolta, elementi in raggruppati.items():
         ordine = sorted(raggruppati, key=lambda n: (-1 if "base" in n else 999))
-        etichetta = "Livello Base" if "base" in livello else "Livello " + livello
+        etichetta = "Livello Base" if "base" in difficolta else "Livello " + difficolta
         lista: list[InfoEsercizio] = []
         for indice, esercizio in enumerate(elementi, start=1):
             id_es = f"es{indice}"
             info_es = InfoEsercizio(
                 id_esercizio=id_es,
                 numero=indice,
-                livello=livello,
+                livello=difficolta,
                 etichetta_livello=etichetta,
                 funzione=ESECUTORE_VLIB.funzione(libreria, esercizio),
                 materia=materia,
@@ -282,5 +291,5 @@ def carica_libreria_vlib(
                 nome=esercizio.nome,
             )
             lista.append(info_es)
-        info.livelli[livello] = lista
+        info.livelli[difficolta] = lista
     return info

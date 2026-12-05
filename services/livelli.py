@@ -33,6 +33,11 @@ class GruppoLivello:
     quantita: int
 
     @property
+    def difficolta(self) -> str:
+        """Alias di ``livello`` (gruppo congelato: sola lettura)."""
+        return self.livello
+
+    @property
     def chiave(self) -> str:
         return (
             f"{self.materia.casefold()}|"
@@ -43,6 +48,10 @@ class GruppoLivello:
     @property
     def descrizione(self) -> str:
         return f"{self.materia} / {self.libreria} / {self.livello}"
+
+
+# Alias semantico: il gruppo rappresenta una difficoltà VLIB.
+GruppoDifficolta = GruppoLivello
 
 
 def _elementi(gruppi: Sequence[GruppoLivello]) -> list[ElementoComposizione]:

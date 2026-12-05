@@ -696,7 +696,7 @@ COLORE_NON_SELEZIONATO_FG = QColor("#1e293b")
 
 @dataclass
 class NodoTermine:
-    livello: int
+    profondita: int
     valore: Fraction
     nodo_base: dict
     espansione: list["NodoTermine"] = field(default_factory=list)
@@ -709,6 +709,15 @@ class NodoTermine:
     fattori: list["NodoTermine"] = field(default_factory=list)
     genitore: "NodoTermine | None" = field(default=None, repr=False, compare=False)
     indice_fattore: int = -1
+
+    @property
+    def livello(self) -> int:
+        """Alias di retro-compatibilità per ``profondita``."""
+        return self.profondita
+
+    @livello.setter
+    def livello(self, val: int) -> None:
+        self.profondita = val
 
     def as_nodo_composto(self) -> dict:
         if not self.espansione:
@@ -735,7 +744,7 @@ class NodoTermine:
             for idx, el in enumerate(fattori_base):
                 self.fattori.append(
                     NodoTermine(
-                        livello=self.livello,
+                        profondita=self.profondita,
                         valore=_valore_da_nodo_o_fraction(el),
                         nodo_base=el,
                         parametri=dict(self.parametri or {}),
@@ -810,7 +819,7 @@ class NodoTermine:
         for idx, el in enumerate(nuovi_vettori):
             val_nuovo = _valore_da_nodo_o_fraction(el)
             figlio = NodoTermine(
-                livello=self.livello + 1,
+                profondita=self.profondita + 1,
                 valore=val_nuovo,
                 nodo_base=el,
                 espansione=vecchie_espansioni[idx] if idx < len(vecchie_espansioni) else [],
@@ -1293,14 +1302,14 @@ class LavagnaAlberoWidget(QWidget):
             nodo_ctrl: NodoTermine,
             nodi_riga: list[NodoTermine],
             titolo: str,
-            prof: int,
+            profondita: int,
             stile_riquadro: dict[str, Any] | None,
         ) -> None:
             riga_w = self._costruisci_riga_pills(
                 nodo_controllo=nodo_ctrl,
                 nodi_riga=nodi_riga,
                 etichetta=titolo,
-                profondita=prof,
+                profondita=profondita,
                 stile_riquadro=stile_riquadro,
             )
             self._lay_righe.insertWidget(self._lay_righe.count() - 1, riga_w)
@@ -1314,8 +1323,8 @@ class LavagnaAlberoWidget(QWidget):
                     _aggiungi_sottoalbero(
                         nodo_ctrl=nd,
                         nodi_riga=nd.espansione,
-                        titolo=f"Lv {nd.livello + 1}:",
-                        prof=prof + 1,
+                        titolo=f"Lv {nd.profondita + 1}:",
+                        profondita=profondita + 1,
                         stile_riquadro=st_figlio,
                     )
 
@@ -1323,7 +1332,7 @@ class LavagnaAlberoWidget(QWidget):
             nodo_ctrl=radice,
             nodi_riga=[radice],
             titolo="Lv 1:",
-            prof=0,
+            profondita=0,
             stile_riquadro=None,
         )
 
@@ -1997,7 +2006,7 @@ class StudioEspressioniWidget(QWidget):
 
             ris = _estrai_valore_casuale(tipo)
             self.radice = NodoTermine(
-                livello=1,
+                profondita=1,
                 valore=ris,
                 nodo_base=_nodo_da_fraction(ris),
                 parametri={"n_termini": 4, "n_prodotti": 1, "num_max": 10, "max_den": 33, "soglia_segno": 30},
@@ -2025,7 +2034,7 @@ class StudioEspressioniWidget(QWidget):
                     self._contatore_colore += 1
                 nodo.espansione = [
                     NodoTermine(
-                        livello=nodo.livello + 1,
+                        profondita=nodo.profondita + 1,
                         valore=_valore_da_nodo_o_fraction(el),
                         nodo_base=el,
                         parametri=dict(params),

@@ -73,16 +73,16 @@ Quando un utente chiede un intervento nel codice:
 
 ## 5. DISAMBIGUAZIONE TASSATIVA DEL TERMINE 'LIVELLO'
 
-Nel progetto il termine **«livello»** ha tre significati distinti e non interscambiabili. Gli agenti AI non devono mai confonderli né sovrapporli.
+La nomenclatura ufficiale definitiva dei tre ambiti è la seguente. Il termine **«livello»**, usato da solo, è ambiguo e non va più impiegato.
 
-| Ambito | Significato | Dove vive |
-|---|---|---|
-| **LIVELLO VLIB** | Etichetta di difficoltà dell'esercizio/libreria (`livellobase`, `intermedio`, `avanzato`; storico anche `livello1`). È un metadato descrittivo per il compositore e per i docenti: non modifica l'algebra. | Campo `livello` in `Configurazione/modelli.py`; `edit_livello_vlib` e direttiva `LIVELLO ...` in `generatore grafico librerie.py`. |
-| **SVOLGIMENTO PER LIVELLI** | Priorità algebrica durante la semplificazione: in un passaggio vengono applicate tutte le operazioni dello stesso tipo sul vettore di nodi corrente (barrati, segni dei gruppi, frazioni, opposti, prodotti, gruppi, somme). Non è difficoltà. | `metodi/svolgimento.py` (`svolgimento_stesso_livello`, `_passo`). |
-| **LIVELLO LAVAGNA / AST** | Profondità gerarchica di righe e nodi nell'albero mostrato nella lavagna di StudioEspressioni: la radice è il livello 1, i figli sono `nodo.livello + 1`. Governa visualizzazione, eliminazione e rigenerazione dei sotto-livelli. | `generatore grafico librerie.py` (`NodoTermine.livello`, lavagna ad albero). |
+| Ambito | Concetto Univoco | Nome nel Codice / Direttiva | Descrizione |
+| :--- | :--- | :--- | :--- |
+| **1. Difficoltà Esercizio** | **DIFFICOLTA** | Direttiva `DIFFICOLTA Base`, `DIFFICOLTA 1`, `DIFFICOLTA 2` nei `.vlib`; campo `difficolta` in `modelli.py` e `services/livelli.py` | Metadato per docenti e compositore. Non influisce sul calcolo. |
+| **2. Priorità Operazioni** | **PRIORITÀ ALGEBRICA** | Funzione `svolgimento_per_priorita(v)` in `metodi/svolgimento.py` | Semplificazione algebrica a blocchi di pari precedenza matematica. |
+| **3. Albero Lavagna GUI** | **PROFONDITÀ AST** | Proprietà `NodoTermine.profondita` e `profondita_riga` in `studio_espressioni.py` | Gerarchia di annidamento delle righe nella lavagna interattiva. |
 
-**Regole tassative:**
-1. Non usare il LIVELLO VLIB per decidere l'ordine dello svolgimento algebrico.
-2. Non usare il LIVELLO LAVAGNA / AST come indicatore di difficoltà o come priorità di calcolo.
-3. Non alterare `NodoTermine.livello` per scopi di classificazione didattica.
-4. In codice, commenti e messaggi qualificare sempre il termine: «livello VLIB», «livello di svolgimento», «livello lavagna/AST».
+**Regola tassativa:** È tassativamente vietato usare il termine ambiguo 'livello' senza qualificarlo o usare i vecchi nomi deprecati.
+
+Gli alias storici (`livello`, `svolgimento_stesso_livello`) restano esclusivamente per retro-compatibilità e non vanno usati in codice nuovo.
+
+Nota di verifica: `NodoTermine.profondita` è il simbolo effettivo; la profondità di riga è il parametro `profondita` della lavagna in `generatore grafico librerie.py`, mentre `studio_espressioni.py` riesporta `NodoTermine`.

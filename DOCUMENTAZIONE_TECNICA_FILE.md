@@ -4,7 +4,7 @@ Documento tecnico permanente del progetto (merge Verifichissimo + StudioEspressi
 Aggiornare questo file durante il lavoro: ogni modifica/correzione/scoperta va registrata.
 
 ## Stato aggiornamento
-- Data ultimo aggiornamento: 2026-12-05 (verifica GUI e aggiornamento percorsi ufficiali dei motori in `core/`)
+- Data ultimo aggiornamento: 2026-12-05 (verifica GUI, percorsi motori in `core/` e nomenclatura univoca dei tre ambiti)
 - Cartella di lavoro: `C:\Users\ghiso\OneDrive\Documents\verifichissimo\verifichissimo_modificabile`
 - Regola: non inventare; distinguere VERIFICATO / PARZIALMENTE VERIFICATO / DA VERIFICARE / PRESUMIBILMENTE NON UTILIZZATO / NECESSARIO.
 
@@ -121,3 +121,19 @@ Aggiornare questo file durante il lavoro: ogni modifica/correzione/scoperta va r
 - DUPLICATO/AMBIGUO: il pulsante "Genera esercizio -> Salva" non genera ne' salva: apre soltanto la tab "Librerie & Salvataggio". Va rinominato per chiarire l'azione, senza rimuoverlo.
 - NON VERIFICATO: l'uso reale del campo "Livello" con valori diversi da `livellobase` e la necessita' del pulsante "Sfoglia..." quando la libreria e' gia' elencata; restano invariati per non cambiare il flusso storico.
 - Nessuna rimozione di controlli Librerie in questo intervento.
+
+## Nomenclatura univoca dei tre ambiti (2026-12-05)
+
+Il termine **«livello»**, usato da solo, è ambiguo e non va più impiegato. Nomenclatura ufficiale definitiva:
+
+| Ambito | Concetto Univoco | Nome nel Codice / Direttiva | Descrizione |
+| :--- | :--- | :--- | :--- |
+| **1. Difficoltà Esercizio** | **DIFFICOLTA** | Direttiva `DIFFICOLTA Base`, `DIFFICOLTA 1`, `DIFFICOLTA 2` nei `.vlib`; campo `difficolta` in `modelli.py` e `services/livelli.py` | Metadato per docenti e compositore. Non influisce sul calcolo. |
+| **2. Priorità Operazioni** | **PRIORITÀ ALGEBRICA** | Funzione `svolgimento_per_priorita(v)` in `metodi/svolgimento.py` | Semplificazione algebrica a blocchi di pari precedenza matematica. |
+| **3. Albero Lavagna GUI** | **PROFONDITÀ AST** | Proprietà `NodoTermine.profondita` e `profondita_riga` in `studio_espressioni.py` | Gerarchia di annidamento delle righe nella lavagna interattiva. |
+
+**Regola tassativa:** È tassativamente vietato usare il termine ambiguo 'livello' senza qualificarlo o usare i vecchi nomi deprecati.
+
+Gli alias storici (`livello`, `svolgimento_stesso_livello`) restano esclusivamente per retro-compatibilità e non vanno usati in codice nuovo.
+
+Nota di verifica: `NodoTermine.profondita` è il simbolo effettivo; la profondità di riga è il parametro `profondita` della lavagna in `generatore grafico librerie.py`, mentre `studio_espressioni.py` riesporta `NodoTermine`.

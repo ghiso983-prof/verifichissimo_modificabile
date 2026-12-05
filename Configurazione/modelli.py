@@ -22,6 +22,24 @@ class InfoEsercizio:
     nome: str = ""                     # nome breve mostrato nell'interfaccia
 
     @property
+    def difficolta(self) -> str:
+        """Alias di ``livello``: stessa difficoltà VLIB."""
+        return self.livello
+
+    @difficolta.setter
+    def difficolta(self, valore: str) -> None:
+        self.livello = valore
+
+    @property
+    def etichetta_difficolta(self) -> str:
+        """Alias di ``etichetta_livello``."""
+        return self.etichetta_livello
+
+    @etichetta_difficolta.setter
+    def etichetta_difficolta(self, valore: str) -> None:
+        self.etichetta_livello = valore
+
+    @property
     def chiave_univoca(self) -> str:
         return f"{self.materia}:{self.libreria}:{self.livello}:{self.id_esercizio}"
 
@@ -98,6 +116,24 @@ class DatoEsercizioGenerato:
     numero_versione: int
     descrizione: str = ""
     nome: str = ""
+
+    @property
+    def difficolta(self) -> str:
+        """Alias di ``livello``: stessa difficoltà VLIB."""
+        return self.livello
+
+    @difficolta.setter
+    def difficolta(self, valore: str) -> None:
+        self.livello = valore
+
+    @property
+    def etichetta_difficolta(self) -> str:
+        """Alias di ``etichetta_livello``."""
+        return self.etichetta_livello
+
+    @etichetta_difficolta.setter
+    def etichetta_difficolta(self, valore: str) -> None:
+        self.etichetta_livello = valore
 
     @property
     def nome_visualizzato(self) -> str:
