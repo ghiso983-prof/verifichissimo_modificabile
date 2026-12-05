@@ -20,7 +20,7 @@ DESCRIZIONE "pro"
 LIVELLO livellobase
 DATI
 tipo_numero = "frazioni"
-modalita = "livelli"
+modalita = "gerarchico_ast"
 annidata = true
 mescola = true
 max_den = 40

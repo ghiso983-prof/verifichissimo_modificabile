@@ -40,7 +40,7 @@ FINE CODICE
     LIVELLO livellobase
     DATI
       annidata = false
-      modalita = "livelli"
+      modalita = "gerarchico_ast"
     FINE DATI
     CODICE
 def genera(dati):
@@ -109,7 +109,7 @@ FINE CODICE
     LIVELLO livellobase
     DATI
       annidata = true
-      modalita = "livelli"
+      modalita = "gerarchico_ast"
     FINE DATI
     CODICE
 def genera(dati):

@@ -331,7 +331,9 @@ def _risolvi_prodotti_livello(v: list[dict],
     while indice < len(v):
         x = v[indice]
         if x.get("tipo") == "prodotto":
-            nuovo.append(_nodo_numerico(valore_elemento(x)))
+            # Riduzione progressiva: una sola moltiplicazione per passaggio,
+            # anche quando il prodotto contiene fattori annidati.
+            nuovo.append(_prossimo_passo_prodotto(x))
             cambiato = True
             indice += 1
             if not tutte:
@@ -1101,12 +1103,29 @@ def _trova_sottoespressione_piu_profonda(
 def _prossimo_passo_prodotto(nodo: dict) -> dict:
     """Riduce un prodotto di un solo passo, conservando i fattori restanti.
 
-    Con più di due fattori esegue la prima moltiplicazione e lascia gli altri
-    fattori ai passaggi successivi; con uno o due fattori chiude il prodotto.
+    Prima risolve un eventuale fattore annidato (prodotto o gruppo contenente
+    prodotti), poi esegue una sola moltiplicazione fra i primi due fattori.
+    Con uno o due fattori numericamente liberi chiude il prodotto. In questo
+    modo ``2 * (3 * 4)`` passa da ``2 * 12`` a ``24`` e ``2 * 3 * 4`` da
+    ``6 * 4`` a ``24``, senza collassare direttamente al risultato finale.
     """
-    fattori = list(nodo.get("fattori", []))
+    fattori = [_copia_elemento(f) for f in nodo.get("fattori", [])]
+    for indice, fattore in enumerate(fattori):
+        tipo = fattore.get("tipo")
+        if tipo == "prodotto":
+            fattori[indice] = _prossimo_passo_prodotto(fattore)
+            return {"tipo": "prodotto", "fattori": fattori}
+        if tipo == "gruppo":
+            interno, modificato = _risolvi_prodotti_livello(
+                fattore.get("elementi", []), tutte=False
+            )
+            if modificato:
+                fattori[indice] = {**fattore, "elementi": interno}
+                return {"tipo": "prodotto", "fattori": fattori}
     if len(fattori) <= 2:
-        return _nodo_numerico(valore_elemento(nodo))
+        return _nodo_numerico(
+            valore_elemento({"tipo": "prodotto", "fattori": fattori})
+        )
     parziale = Fraction(valore_elemento(fattori[0])) * Fraction(
         valore_elemento(fattori[1])
     )

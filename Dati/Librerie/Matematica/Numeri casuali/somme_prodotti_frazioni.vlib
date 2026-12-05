@@ -35,7 +35,7 @@ FINE CODICE
     LIVELLO livellobase
     DATI
       annidata = false
-      modalita = "livelli"
+      modalita = "gerarchico_ast"
       tipo_numero = "frazioni"
       mescola = false
       max_den = 60
@@ -101,7 +101,7 @@ FINE CODICE
     LIVELLO livellobase
     DATI
       annidata = true
-      modalita = "livelli"
+      modalita = "gerarchico_ast"
       tipo_numero = "frazioni"
       mescola = false
       max_den = 60

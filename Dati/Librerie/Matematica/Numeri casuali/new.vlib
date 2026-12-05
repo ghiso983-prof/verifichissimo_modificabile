@@ -20,7 +20,7 @@ DESCRIZIONE "è a cazzo"
 LIVELLO livellobase
 DATI
 tipo_numero = "interi"
-modalita = "livelli"
+modalita = "gerarchico_ast"
 annidata = true
 mescola = true
 max_den = 40
