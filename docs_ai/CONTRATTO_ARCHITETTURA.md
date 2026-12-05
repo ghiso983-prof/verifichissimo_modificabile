@@ -86,3 +86,47 @@ La nomenclatura ufficiale definitiva dei tre ambiti è la seguente. Il termine *
 Gli alias storici (`livello`, `svolgimento_stesso_livello`) restano esclusivamente per retro-compatibilità e non vanno usati in codice nuovo.
 
 Nota di verifica: `NodoTermine.profondita` è il simbolo effettivo; la profondità di riga è il parametro `profondita` della lavagna in `generatore grafico librerie.py`, mentre `studio_espressioni.py` riesporta `NodoTermine`.
+
+---
+
+## 6. REGOLE SUI MODELLI DATI MATEMATICI ED ISOLAMENTO COMPONENTI
+
+Ogni componente usa esclusivamente il proprio modello dati; le strutture non si scambiano mai direttamente.
+
+- `metodi/`: usa ESCLUSIVAMENTE vettori di dizionari `[{"tipo": "numero", ...}]` per la resa didattica e i passaggi intermedi.
+- `Motore/`: usa ESCLUSIVAMENTE nodi AST simbolici Python (`Numero`, `Operazione`, `Gruppo`, `Variabile`) per la risoluzione e l'interfaccia con SymPy.
+- `Frazioni/`: usa ESCLUSIVAMENTE oggetti algebrici (`Polinomio`, `FrazioneAlgebrica`) per scomposizioni e studio dei segni.
+
+**REGOLA TASSATIVA DI TRADUZIONE:**
+
+- È vietato passare direttamente la struttura dati di un modulo a un altro senza utilizzare una funzione di conversione esplicita (es. `da_dizionario_a_nodo()`, `da_nodo_a_polinomio()`, `da_dizionario_a_sympy()`).
+- SymPy viene impiegato come motore di validazione e calcolo simbolico pesante, mantenendo `metodi/` come registro della sequenza didattica e grafica (preservando parentesi didattiche e passaggi non ancora semplificati).
+
+---
+
+### 🛡️ REGOLE TASSATIVE ANTI-AMBIGUITÀ DI DOMINIO PER GLI AGENTI AI
+
+1. TERMINOLOGIA "LIVELLO" (COMPLETATO & UNIVOCO):
+   - `DIFFICOLTA`: Metadato didattico (`Base`, `1`, `2`, ...) nei file .vlib e per i docenti.
+   - `PRIORITÀ ALGEBRICA` (`svolgimento_per_priorita`): Semplificazione didattica in `metodi/svolgimento.py`.
+   - `PROFONDITÀ AST` (`NodoTermine.profondita`): Gerarchia ad albero nella lavagna interattiva `studio_espressioni.py`.
+   - Vietato usare il termine ambiguo "livello" da solo.
+
+2. ISOLAMENTO DEI 3 MODELLI DATI MATEMATICI:
+   - `metodi/`: usa ESCLUSIVAMENTE vettori di dizionari `[{"tipo": "numero", ...}]` per la resa didattica.
+   - `Motore/`: usa ESCLUSIVAMENTE nodi AST simbolici Python (`Numero`, `Operazione`, `Gruppo`, `Variabile`) per SymPy e la risoluzione.
+   - `Frazioni/`: usa ESCLUSIVAMENTE oggetti algebrici (`Polinomio`, `FrazioneAlgebrica`) per scomposizioni e studio dei segni.
+   - Vietato passare dati tra questi tre moduli senza una funzione di conversione esplicita (es. `da_dizionario_a_nodo()`, `da_nodo_a_polinomio()`).
+
+3. MOTORI DI IMPAGINAZIONE HTML/PDF:
+   - `core/motore_verifica.py`: dedicato ESCLUSIVAMENTE alle verifiche scolastiche (file, versioni, intestazione alunno).
+   - `core/motore_esercizi.py`: dedicato ESCLUSIVAMENTE alle raccolte/esercitazioni di esercizi singoli.
+
+4. MOTORI GRAFICI SVG:
+   - `Grafica/`: UNICO modulo integrato per figure SVG nelle verifiche (fisica e matematica).
+   - `editor_grafico_parametrico/`: modulo CAD 2D autonomo ed ESCLUSO dal merge. Vietato importarlo nel core.
+
+5. MODALITÀ DI SVOLGIMENTO NEI FILE .VLIB:
+   - `modalita = "passo"`: invoca `svolgimento_passo_passo` (singola operazione atomica).
+   - `modalita = "livelli"`: invoca `svolgimento_per_priorita` (operazioni di pari precedenza).
+   - Vietato confondere la stringa `modalita = "livelli"` con la difficoltà dell'esercizio o con l'AST.
