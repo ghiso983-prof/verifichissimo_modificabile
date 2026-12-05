@@ -221,6 +221,8 @@ class ConfigurazioneGenerazione:
     font_size: int = 20
     altezza_pagina: int = 1180
     formato_pagina: str = "A4"
+    # Coppia tipografica del selettore GUI: testo + formule MathML.
+    font_family: str = "Segoe UI"
     mescola_esercizi: bool = False
     quantita_per_esercizio: int = 10
     cartella_output: Path = field(default_factory=lambda: Path("Output"))

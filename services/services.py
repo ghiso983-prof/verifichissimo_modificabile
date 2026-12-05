@@ -344,6 +344,7 @@ class V2Services:
             numero_versioni=28,
             font_size=20,
             formato_pagina="A4",
+            font_family="Segoe UI",
             mescola_esercizi=False,
             cartella_output=self.cartella_output(),
         )

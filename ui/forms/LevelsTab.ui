@@ -472,17 +472,22 @@
                 </property>
                 <item>
                  <property name="text">
+                  <string>Segoe UI</string>
+                 </property>
+                </item>
+                <item>
+                 <property name="text">
                   <string>Arial</string>
                  </property>
                 </item>
                 <item>
                  <property name="text">
-                  <string>Verdana</string>
+                  <string>Times New Roman</string>
                  </property>
                 </item>
                 <item>
                  <property name="text">
-                  <string>Times</string>
+                  <string>Calibri</string>
                  </property>
                 </item>
                </widget>

@@ -235,7 +235,9 @@ class GenerateTab(QWidget):
         if self.format.count() == 0:
             self.format.addItems(["A4", "Letter", "Legal"])
         if self.font_family.count() == 0:
-            self.font_family.addItems(["Arial", "Verdana", "Times"])
+            self.font_family.addItems(
+                ["Segoe UI", "Arial", "Times New Roman", "Calibri"]
+            )
         self.exercise_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.exercise_list.clear()
         self.composition.clear()
@@ -651,6 +653,7 @@ class GenerateTab(QWidget):
             numero_versioni=self.versions.value(),
             font_size=self.font_size.value(),
             formato_pagina=self.format.currentText(),
+            font_family=self.font_family.currentText(),
             mescola_esercizi=self.shuffle.isChecked(),
         )
 
@@ -1095,6 +1098,7 @@ class LevelsTab(QWidget):
             numero_versioni=self.versions.value(),
             font_size=self.font_size.value(),
             formato_pagina=self.format.currentText(),
+            font_family=self.font_family.currentText(),
             mescola_esercizi=self.shuffle.isChecked(),
         )
 

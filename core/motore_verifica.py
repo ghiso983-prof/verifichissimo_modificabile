@@ -7,6 +7,29 @@ import random
 from metodi import normalizza_matematica_html
 
 
+# Coppie tipografiche abbinate al selettore GUI ``font_family``:
+# (font del testo, font delle formule MathML).
+_TIPOGRAFIA = {
+    "default": ("'Segoe UI', sans-serif", "'Cambria Math', serif"),
+    "segoe ui": ("'Segoe UI', sans-serif", "'Cambria Math', serif"),
+    "arial": ("Arial, sans-serif", "'STIX Two Math', serif"),
+    "times new roman": ("'Times New Roman', serif", "'Latin Modern Math', serif"),
+    "times": ("'Times New Roman', serif", "'Latin Modern Math', serif"),
+    "calibri": ("Calibri, sans-serif", "'Asana Math', serif"),
+    "verdana": ("Verdana, sans-serif", "'Cambria Math', serif"),
+}
+
+
+def coppia_tipografica(font_family=None):
+    """Restituisce (font del testo, font della matematica) per la GUI.
+
+    I valori non riconosciuti ricadono sulla coppia predefinita Segoe UI /
+    Cambria Math, così la generazione non fallisce mai per un nome inatteso.
+    """
+    chiave = " ".join(str(font_family or "default").strip().lower().split())
+    return _TIPOGRAFIA.get(chiave, _TIPOGRAFIA["default"])
+
+
 def _divis(testo):
     """Racchiude il testo in un elemento div."""
     return "<div>" + str(testo) + "</div>"
@@ -47,14 +70,21 @@ def _riga_esercizio(numero, testo, punteggio=None):
     )
 
 
-def _inizio_html(font_size, altezza_pagina):
-    """Restituisce intestazione HTML e CSS comuni."""
+def _inizio_html(font_size, altezza_pagina=None, font_family="Segoe UI"):
+    """Restituisce intestazione HTML e CSS comuni.
+
+    ``altezza_pagina`` resta accettato per compatibilità con le anteprime, ma
+    non viene più tradotto in un'altezza fissa: il contenuto fluisce
+    naturalmente su più pagine. La coppia tipografica dipende dal selettore
+    ``font_family`` della GUI.
+    """
+    font_testo, font_matematica = coppia_tipografica(font_family)
     return (
         "<html><head><meta charset='utf-8'><style>"
         ".fr { display: inline-block; vertical-align: middle; font-size: 90%; text-align: center;}"
         ".pagi{margin: 20px 50px 20px 20px;}"
         ".fr span { display: block; margin: 0px 6px 0px 6px; }"
-        f"body{{ font-size: {font_size}px;}}"
+        f"body{{ font-family: {font_testo}; font-size: {font_size}px;}}"
         ".par{ font-size: 48px;}"
         ".fd { padding-top: .05em; border-top: .125em black solid; }"
         "#tit{padding-left: 20px;}"
@@ -66,13 +96,14 @@ def _inizio_html(font_size, altezza_pagina):
         ".dimi2{ font-size: 24px; }"
         ".rad{padding-top: .05em; border-top: .100em black solid; }"
         ".traes{color: white; font-size: 12px;}"
-        f".pagi{{height: {altezza_pagina}px; width: 800px;}}"
         ".bianco{margin: 0px 20px 0px 20px;}"
+        ".es-blocco, .es-riga-testo { break-inside: avoid; page-break-inside: avoid; margin-bottom: 12px; }"
         ".es-riga{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;}"
         ".es-testo{flex:1;min-width:0;}"
         ".es-punteggio{white-space:nowrap;margin-left:10px;font-size:85%;font-weight:bold;}"
         "mtable{border-collapse:collapse;} "
         "mo[stretchy='true']{font-size:180%;}"
+        f"math{{font-family:{font_matematica};font-size:1.15em;}}"
         "</style>"
         "</head><body>"
     )
@@ -130,6 +161,7 @@ def genera_verifica(
     nome_file_verifica="verifica.html",
     nome_file_soluzioni="soluzioni.html",
     seed=None,
+    font_family="Segoe UI",
 ):
     """Genera la verifica HTML e il relativo fascicolo delle soluzioni.
 
@@ -157,7 +189,7 @@ def genera_verifica(
     percorso_verifica = cartella / nome_file_verifica
     percorso_soluzioni = cartella / nome_file_soluzioni
 
-    inizio_html = _inizio_html(font_size, altezza_pagina)
+    inizio_html = _inizio_html(font_size, altezza_pagina, font_family)
     intestazione = _intestazione_alunno()
 
     with percorso_verifica.open("w", encoding="utf-8") as verifica, \

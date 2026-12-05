@@ -24,6 +24,7 @@ from typing import Any
 from metodi import normalizza_matematica_html
 
 from Configurazione.modelli import ConfigurazioneGenerazione, VerificaGenerata
+from core.motore_verifica import coppia_tipografica
 from core.paths import TEMP_DIR
 
 
@@ -47,7 +48,10 @@ def _trova_eseguibile_browser() -> str | None:
 
 def _costruisci_html_per_pdf(verifica: VerificaGenerata, nome_verifica: str, cfg: ConfigurazioneGenerazione) -> str:
     """Costruisce il codice HTML ottimizzato per la stampa tipografica A4 su PDF."""
-    font_pt = max(9, min(14, int(cfg.font_size * 0.55)))
+    font_px = analizza_spazio([verifica], cfg).font_size_consigliato
+    font_testo, font_matematica = coppia_tipografica(
+        getattr(cfg, "font_family", "Segoe UI")
+    )
 
     etichetta = str(getattr(verifica, "etichetta_studente", "") or "").strip()
     testata = html.escape(etichetta) if etichetta else html.escape(
@@ -67,8 +71,8 @@ def _costruisci_html_per_pdf(verifica: VerificaGenerata, nome_verifica: str, cfg
         "    margin: 15mm 15mm 15mm 15mm;",
         "  }",
         "  body {",
-        "    font-family: 'Segoe UI', Arial, sans-serif;",
-        f"    font-size: {font_pt}pt;",
+        f"    font-family: {font_testo};",
+        f"    font-size: {font_px}px;",
         "    line-height: 1.4;",
         "    color: #000000;",
         "    margin: 0;",
@@ -90,9 +94,10 @@ def _costruisci_html_per_pdf(verifica: VerificaGenerata, nome_verifica: str, cfg
         "    display: flex;",
         "    justify-content: space-between;",
         "  }",
-        "  .es-blocco {",
+        "  .es-blocco, .es-riga-testo {",
+        "    break-inside: avoid;",
         "    page-break-inside: avoid;",
-        "    margin-bottom: 8px;",
+        "    margin-bottom: 12px;",
         "  }",
         "  .es-riga-testo {",
         "    display: flex;",
@@ -114,7 +119,7 @@ def _costruisci_html_per_pdf(verifica: VerificaGenerata, nome_verifica: str, cfg
         "    border-bottom: 0.5px dashed #cccccc;",
         "  }",
         "  math {",
-        "    font-family: 'Cambria Math', 'STIX Two Math', 'Latin Modern Math', serif;",
+        f"    font-family: {font_matematica};",
         "    font-size: 1.15em;",
         "  }",
         "  mfrac { padding: 0 0.1em; }",
@@ -161,21 +166,55 @@ class AnalisiImpaginazione:
     altezze: list[float]
     verifiche_troppo_grandi: list[tuple[int, str, float, int]]
     messaggi: list[str]
+    font_size_base: int = 16
+    font_size_consigliato: int = 16
+    rapporto_occupazione: float = 0.0
 
     @property
     def ha_problemi(self) -> bool:
         return bool(self.verifiche_troppo_grandi)
 
 
+# Base tipografica e limiti dell'adattamento automatico.
+FONT_SIZE_BASE = 16
+FONT_SIZE_MIN = 14
+FONT_SIZE_MAX = 18
+SOGLIA_RIEMPIMENTO_MINIMO = 0.75
+SOGLIA_RIEMPIMENTO = 0.80
+SOGLIA_STRARIPAMENTO = 1.15
+
+
+def _font_size_per_occupazione(rapporto: float) -> int:
+    """Sceglie il font (14-18px) in base all'occupazione stimata della pagina.
+
+    - oltre il +15% lascia 16px e il testo scorre su più pagine;
+    - appena oltre la pagina riduce di 1-2px per farla rientrare;
+    - sotto il 75-80% aumenta di 1-2px per riempire la pagina.
+    """
+    if rapporto > SOGLIA_STRARIPAMENTO:
+        return FONT_SIZE_BASE
+    if rapporto > 1.0:
+        riduzione = 1 if rapporto <= 1.075 else 2
+        return max(FONT_SIZE_MIN, FONT_SIZE_BASE - riduzione)
+    if rapporto < SOGLIA_RIEMPIMENTO_MINIMO:
+        return min(FONT_SIZE_MAX, FONT_SIZE_BASE + 2)
+    if rapporto < SOGLIA_RIEMPIMENTO:
+        return min(FONT_SIZE_MAX, FONT_SIZE_BASE + 1)
+    return FONT_SIZE_BASE
+
+
 def analizza_spazio(
     verifiche: list[VerificaGenerata],
     configurazione: ConfigurazioneGenerazione,
 ) -> AnalisiImpaginazione:
-    """Stima lo spazio e stabilisce automaticamente le verifiche per pagina.
+    """Stima lo spazio e stabilisce automaticamente font e verifiche per pagina.
 
-    Riutilizza la stima storica (Testo semplificato, righe, MathML) ma non usa
-    più un parametro manuale: il numero di verifiche per pagina viene calcolato
-    dalla verifica più alta, così nessuna verifica completa viene tagliata.
+    La stima parte da 16px e confronta l'altezza dell'elaborato con lo spazio
+    utile della pagina (A4/LETTER): se il contenuto supera di poco la pagina
+    il font scende fino a 14px, se occupa meno del 75-80% sale fino a 18px,
+    mentre oltre il +15% resta 16px e il testo fluisce su più pagine.
+    Il numero di verifiche per pagina viene calcolato dalla verifica più alta,
+    così nessuna verifica completa viene tagliata.
     """
     formati_px = {
         "A4": (794, 1123),
@@ -186,20 +225,30 @@ def analizza_spazio(
     larghezza_px, altezza_px = formati_px.get(formato, formati_px["A4"])
     margine_px = 57  # 15 mm a 96 dpi
     utilizzabile = max(200, altezza_px - 2 * margine_px)
-    font_size = max(9, int(getattr(configurazione, "font_size", 20)))
-    altezza_riga = font_size * 1.35
-    caratteri_per_riga = max(28, int((larghezza_px - 2 * margine_px) / (font_size * 0.52)))
 
-    altezze: list[float] = []
-    for verifica in verifiche:
-        altezza = 95.0  # intestazione verifica + nome
-        for es in verifica.esercizi:
-            testo = re.sub(r"<[^>]+>", " ", str(getattr(es, "testo", "")))
-            testo = html.unescape(" ".join(testo.split()))
-            righe = max(1, math.ceil(len(testo) / caratteri_per_riga))
-            righe += str(getattr(es, "testo", "")).lower().count("<mfrac")
-            altezza += righe * altezza_riga + 40.0  # riga + spazio svolgimento ridotto
-        altezze.append(altezza)
+    def stima_altezze(font_size: int) -> list[float]:
+        """Altezza stimata di ogni verifica per una data dimensione del font."""
+        altezza_riga = font_size * 1.35
+        caratteri_per_riga = max(
+            28, int((larghezza_px - 2 * margine_px) / (font_size * 0.52))
+        )
+        altezze: list[float] = []
+        for verifica in verifiche:
+            altezza = 95.0  # intestazione verifica + nome
+            for es in verifica.esercizi:
+                testo = re.sub(r"<[^>]+>", " ", str(getattr(es, "testo", "")))
+                testo = html.unescape(" ".join(testo.split()))
+                righe = max(1, math.ceil(len(testo) / caratteri_per_riga))
+                righe += str(getattr(es, "testo", "")).lower().count("<mfrac")
+                altezza += righe * altezza_riga + 40.0  # riga + spazio svolgimento
+            altezze.append(altezza)
+        return altezze
+
+    altezze_base = stima_altezze(FONT_SIZE_BASE)
+    massima_base = max(altezze_base, default=0.0)
+    rapporto = massima_base / utilizzabile if utilizzabile else 0.0
+    font_size = _font_size_per_occupazione(rapporto)
+    altezze = altezze_base if font_size == FONT_SIZE_BASE else stima_altezze(font_size)
 
     massima = max(altezze, default=utilizzabile)
     per_pagina = max(1, int(utilizzabile // massima)) if massima > 0 else 1
@@ -207,6 +256,8 @@ def analizza_spazio(
     troppo_grandi: list[tuple[int, str, float, int]] = []
     messaggi = [
         f"Formato pagina: {formato}. Spazio utilizzabile stimato: {utilizzabile}px.",
+        f"Font base {FONT_SIZE_BASE}px, dimensione adattata automaticamente: "
+        f"{font_size}px (occupazione stimata {rapporto:.0%} dello spazio utile).",
         f"Verifiche complete per pagina calcolate automaticamente: {per_pagina}.",
     ]
     for indice, (verifica, altezza) in enumerate(zip(verifiche, altezze), start=1):
@@ -233,6 +284,9 @@ def analizza_spazio(
         altezze=altezze,
         verifiche_troppo_grandi=troppo_grandi,
         messaggi=messaggi,
+        font_size_base=FONT_SIZE_BASE,
+        font_size_consigliato=font_size,
+        rapporto_occupazione=rapporto,
     )
 
 
@@ -343,8 +397,11 @@ def _costruisci_html_unico_pdf(
     )
     from metodi import normalizza_matematica_html
 
-    font_size = int(cfg.font_size)
-    altezza_pagina = int(getattr(cfg, "altezza_pagina", 1180))
+    analisi = analizza_spazio(verifiche, cfg)
+    font_size = analisi.font_size_consigliato
+    font_testo, font_matematica = coppia_tipografica(
+        getattr(cfg, "font_family", "Segoe UI")
+    )
     per_pagina = _per_pagina(verifiche, cfg)
     formato = str(getattr(cfg, "formato_pagina", "A4")).upper()
     formati_css = {"A4": "A4 portrait", "LETTER": "Letter portrait", "LEGAL": "Legal portrait"}
@@ -357,7 +414,7 @@ def _costruisci_html_unico_pdf(
         ".fr { display: inline-block; vertical-align: middle; font-size: 90%; text-align: center;}"
         ".pagi{margin: 12px 30px 12px 16px;}"
         ".fr span { display: block; margin: 0px 6px 0px 6px; }"
-        f"body{{ font-size: {font_size}px;}}"
+        f"body{{ font-family: {font_testo}; font-size: {font_size}px;}}"
         ".par{ font-size: 48px;}"
         ".fd { padding-top: .05em; border-top: .125em black solid; }"
         "#tit{padding-left: 20px;}"
@@ -376,9 +433,9 @@ def _costruisci_html_unico_pdf(
         ".note-facilitate{font-size:70%;font-style:italic;}"
         "mtable{border-collapse:collapse;} "
         "mo[stretchy='true']{font-size:180%;}"
-        "math{font-family:'Cambria Math','STIX Two Math','Latin Modern Math',serif;font-size:1.15em;}"
+        f"math{{font-family:{font_matematica};font-size:1.15em;}}"
         ".versione{break-inside:avoid-page;page-break-inside:avoid;margin-bottom:8mm;}"
-        ".es-riga-testo{page-break-inside:avoid;margin-bottom:6px;}"
+        ".es-blocco, .es-riga-testo{break-inside:avoid;page-break-inside:avoid;margin-bottom:12px;}"
         ".pagi{break-after:page;page-break-after:always;}"
         ".pagi:last-child{break-after:auto;page-break-after:auto;}"
         "</style></head><body>"
