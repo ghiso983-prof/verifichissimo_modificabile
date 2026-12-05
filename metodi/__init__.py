@@ -21,7 +21,11 @@ from .generazione import (
     genera_prodotto_interi,
     shuffle_espressione,
 )
-from .svolgimento import svolgimento_passo_passo, svolgimento_stesso_livello
+from .svolgimento import (
+    svolgimento_passo_passo,
+    svolgimento_per_priorita,
+    svolgimento_stesso_livello,
+)
 from .visualizzazione import (
     barrato,
     frazione,
@@ -42,7 +46,8 @@ __all__ = [
     "genera_intero", "genera_prodotto_interi",
     "genera_espressione", "genera_annidata", "crea_esercizio",
     "shuffle_espressione",
-    "svolgimento_passo_passo", "svolgimento_stesso_livello",
+    "svolgimento_passo_passo", "svolgimento_per_priorita",
+    "svolgimento_stesso_livello",
     "mn", "mo", "mat", "riga", "parentesi", "frazione", "barrato",
     "normalizza_matematica_html", "mostra_espressione",
 ]

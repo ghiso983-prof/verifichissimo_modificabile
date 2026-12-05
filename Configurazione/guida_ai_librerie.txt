@@ -385,24 +385,25 @@ FINE LIBRERIA
       svolgimento_passo_passo([numero(2), numero(3)])
 - Dichiarazione: `METODO svolgimento_passo_passo DA metodi.svolgimento`
 
-### svolgimento_stesso_livello
+### svolgimento_per_priorita
 - Firma: `v: list[dict] -> list[dict]`
 - Docstring:
   Applica in un passaggio tutte le operazioni dello stesso tipo.
   
-  Le frazioni vengono semplificate tutte insieme, gli opposti vengono prima
-  barrati tutti e poi rimossi nel passaggio successivo, i prodotti vengono
-  risolti tutti e solo alla fine si eseguono le somme.
+  Segue la priorità delle operazioni: le frazioni vengono semplificate tutte
+  insieme, gli opposti vengono prima barrati tutti e poi rimossi nel passaggio
+  successivo, i prodotti vengono risolti tutti e solo alla fine si eseguono le
+  somme.
   
   Parametri:
       v: list[dict] - Vettore corrente dell'espressione.
   
   Restituisce:
-      list[dict] - Nuovo vettore semplificato per livello.
+      list[dict] - Nuovo vettore semplificato secondo la priorità algebrica.
   
   Esempio:
-      svolgimento_stesso_livello([numero(2), numero(3)])
-- Dichiarazione: `METODO svolgimento_stesso_livello DA metodi.svolgimento`
+      svolgimento_per_priorita([numero(2), numero(3)])
+- Dichiarazione: `METODO svolgimento_per_priorita DA metodi.svolgimento`
 
 ## metodi/visualizzazione.py
 ### mn

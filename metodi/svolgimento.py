@@ -492,21 +492,22 @@ def svolgimento_passo_passo(v: list[dict]) -> list[dict]:
     return _passo(v, tutte=False)
 
 
-def svolgimento_stesso_livello(v: list[dict]) -> list[dict]:
+def svolgimento_per_priorita(v: list[dict]) -> list[dict]:
     """Applica in un passaggio tutte le operazioni dello stesso tipo.
 
-    Le frazioni vengono semplificate tutte insieme, gli opposti vengono prima
-    barrati tutti e poi rimossi nel passaggio successivo, i prodotti vengono
-    risolti tutti e solo alla fine si eseguono le somme.
+    Segue la priorità delle operazioni: le frazioni vengono semplificate tutte
+    insieme, gli opposti vengono prima barrati tutti e poi rimossi nel passaggio
+    successivo, i prodotti vengono risolti tutti e solo alla fine si eseguono le
+    somme.
 
     Parametri:
         v: list[dict] - Vettore corrente dell'espressione.
 
     Restituisce:
-        list[dict] - Nuovo vettore semplificato per livello.
+        list[dict] - Nuovo vettore semplificato secondo la priorità algebrica.
 
     Esempio:
-        svolgimento_stesso_livello([numero(2), numero(3)])
+        svolgimento_per_priorita([numero(2), numero(3)])
     """
     return _passo(v, tutte=True)
 
@@ -539,7 +540,7 @@ def _soluzione_passaggi(v: list[dict], modalita: str) -> str:
             break
         precedente = corrente
         corrente = (
-            svolgimento_stesso_livello(corrente)
+            svolgimento_per_priorita(corrente)
             if modalita == "livelli"
             else svolgimento_passo_passo(corrente)
         )
@@ -549,3 +550,7 @@ def _soluzione_passaggi(v: list[dict], modalita: str) -> str:
     if not _completo(corrente):
         raise RuntimeError("Numero massimo di passaggi superato.")
     return "".join(parti)
+
+
+# Alias di retro-compatibilità: il nome storico resta valido.
+svolgimento_stesso_livello = svolgimento_per_priorita
