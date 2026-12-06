@@ -24,6 +24,7 @@ from typing import Any
 from metodi import normalizza_matematica_html
 
 from Configurazione.modelli import ConfigurazioneGenerazione, VerificaGenerata
+from Impaginazione.opzioni_anteprima import altezza_utile_pagina
 from core.motore_verifica import coppia_tipografica
 from core.paths import TEMP_DIR
 
@@ -347,7 +348,9 @@ def genera_pdf_verifiche(
         cartella = Path(__file__).resolve().parent.parent / cartella
     cartella.mkdir(parents=True, exist_ok=True)
 
-    configurazione.versioni_per_pagina = _per_pagina(verifiche, configurazione)
+    # Regola tassativa v3: ogni verifica occupa UNA pagina A4 autonoma.
+    # Non si raggruppano mai due verifiche diverse nello stesso foglio.
+    configurazione.versioni_per_pagina = 1
     browser_exe = _trova_eseguibile_browser()
     base_nome = (configurazione.nome_verifica or "verifica").strip()
     nome_file = f"{base_nome}.pdf"
@@ -460,22 +463,24 @@ def _costruisci_html_unico_pdf(
     parti = [inizio_html, "<div class='pagi'>"]
 
     for idx, v in enumerate(verifiche, start=1):
-        # Ogni verifica è un blocco indivisibile: la finestra di anteprima e
-        # la stampa possono ridurne il font per il vincolo di pagina singola.
-        parti.append("<div class='versione'>")
+        # Ogni verifica è una scheda A4 autonoma: nessun raggruppamento,
+        # nessun spezzamento tra pagine diverse.
+        masse = altezza_utile_pagina(cfg.formato_pagina)
+        parti.append(
+            f"<section class='scheda-verifica' "
+            f"data-altezza-massima='{int(masse)}' "
+            f"style='break-after: page; page-break-after: always;'>"
+        )
         parti.append(_intestazione_verifica(v))
         parti.append(intestazione + "\n")
         for es in v.esercizi:
             testo_html = normalizza_matematica_html(es.testo)
             riga = _riga_esercizio(es.numero_esercizio, testo_html, es.punteggio)
             parti.append(f"<div class='es-riga-testo'>{riga} </br></div>\n")
-        parti.append("</div>")
+        parti.append("</section>")
 
-        # Interruzione di pagina ogni `per_pagina` verifiche (come nel vecchio sistema)
-        if idx % per_pagina == 0 and idx < len(verifiche):
-            parti.append("</div><div class='pagi'>\n")
-        elif idx < len(verifiche):
-            parti.append("</br></br></br>\n")
+        # Ogni sezione chiude la propria pagina: non servono interruzioni
+        # aggiuntive tra le schede (break-after: page già applicato sopra).
 
     parti.append("</div></body></html>")
     return "\n".join(parti)

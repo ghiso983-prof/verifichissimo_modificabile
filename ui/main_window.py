@@ -195,13 +195,10 @@ def esporta(
     valida, errore = services.valida_cartella_output()
     if not valida:
         raise ValueError(errore)
-    # Ogni verifica deve stare in una pagina: il limite è lo spazio utile
-    # diviso per le verifiche che il motore dispone su ciascuna pagina.
-    per_pagina = int(getattr(cfg, "versioni_per_pagina", 0) or 0)
-    if per_pagina <= 0:
-        per_pagina = analizza_spazio(verifiche, cfg).verifiche_per_pagina
-    per_pagina = max(1, per_pagina)
-    altezza = altezza_utile_pagina(cfg.formato_pagina) / per_pagina
+    # Regola tassativa v3: ogni verifica occupa UNA pagina A4 autonoma.
+    # Non si raggruppano mai due verifiche diverse nello stesso foglio.
+    cfg.versioni_per_pagina = 1
+    altezza = altezza_utile_pagina(cfg.formato_pagina)
     trasforma = lambda codice: applica_opzioni_output(  # noqa: E731
         codice,
         tipo_impaginazione,
