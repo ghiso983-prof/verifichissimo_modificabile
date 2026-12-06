@@ -17,9 +17,9 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QCompleter,
     QDialog,
     QDialogButtonBox,
-    QFileDialog,
     QFormLayout,
     QGraphicsPathItem,
     QGraphicsScene,
@@ -1587,6 +1587,21 @@ class PannelloSoluzioniWidget(QWidget):
         lay_res.addWidget(self.vista_risultato)
         layout.addWidget(box_res)
 
+    MODALITA_ALGORITMI = ("livelli", "passo", "gerarchico_ast")
+
+    def modalita_attiva(self) -> str:
+        """Restituisce la modalità di svolgimento selezionata nel pannello."""
+        idx = self.combo_algoritmo.currentIndex()
+        if 0 <= idx < len(self.MODALITA_ALGORITMI):
+            return self.MODALITA_ALGORITMI[idx]
+        return "gerarchico_ast"
+
+    def imposta_modalita_attiva(self, modalita: str) -> None:
+        """Seleziona la modalità di svolgimento indicata, se disponibile."""
+        modalita = str(modalita or "").strip().lower()
+        if modalita in self.MODALITA_ALGORITMI:
+            self.combo_algoritmo.setCurrentIndex(self.MODALITA_ALGORITMI.index(modalita))
+
     def _e_ridotto_finale(self, vec: list[dict]) -> bool:
         if len(vec) != 1:
             return False
@@ -1741,125 +1756,27 @@ DICHIARAZIONI_METODI_ESERCIZIO = (
 )
 
 class PannelloLibrerieVlibWidget(QWidget):
-    def __init__(self, cartella_librerie: Path, parent: QWidget | None = None, studio_radice: NodoTermine | None = None) -> None:
+    MAX_DEN_PREDEFINITO = 40
+
+    def __init__(
+        self,
+        cartella_librerie: Path,
+        parent: QWidget | None = None,
+        studio_radice: NodoTermine | None = None,
+        pannello_soluzioni: PannelloSoluzioniWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.cartella_librerie = cartella_librerie
         self.esercizi_memoria: list[EsercizioRandomVlib] = []
         self.tipo_corrente: str = "frazioni"
         self._studio_radice = studio_radice
+        self._pannello_soluzioni = pannello_soluzioni
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(4)
 
-        box_es = QGroupBox("Algoritmo RANDOM + svolgimento per libreria (.vlib)")
-        box_es.setMinimumHeight(0)
-        form = QFormLayout(box_es)
-        form.setVerticalSpacing(3)
-
-        self.edit_nome_es = QLineEdit()
-        self.edit_nome_es.setPlaceholderText("Nome univoco esercizio")
-
-        self.edit_desc_es = QLineEdit()
-        self.edit_desc_es.setPlaceholderText("Descrizione esercizio")
-
-        self.edit_livello_vlib = QLineEdit("livellobase")
-
-        self.combo_modalita_sol = QComboBox()
-        self.combo_modalita_sol.addItems(["livelli", "passo", "gerarchico_ast"])
-
-        self.spin_num_termini = QSpinBox()
-        self.spin_num_termini.setRange(2, 8)
-        self.spin_num_termini.setValue(4)
-        self.spin_num_termini.hide()
-
-        self.spin_num_moltiplicati = QSpinBox()
-        self.spin_num_moltiplicati.setRange(0, 4)
-        self.spin_num_moltiplicati.setValue(1)
-        self.spin_num_moltiplicati.hide()
-
-        self.spin_max_den = QSpinBox()
-        self.spin_max_den.setRange(4, 120)
-        self.spin_max_den.setValue(40)
-        self.spin_max_den.hide()
-
-        self.chk_annidata = QCheckBox("Genera parentesi annidata random (genera_annidata)")
-        self.chk_annidata.setChecked(True)
-
-        self.chk_mescola = QCheckBox("Mescola ordine random (shuffle_espressione)")
-        self.chk_mescola.setChecked(True)
-
-        self.combo_azione = QComboBox()
-        self.combo_azione.addItems([
-            "Nuova libreria (.vlib)",
-            "Aggiungi a libreria esistente",
-            "Modifica / sovrascrivi esercizio in libreria esistente",
-        ])
-        self.combo_azione.currentIndexChanged.connect(self._aggiorna_stato_libreria_target)
-
-        riga_lib = QHBoxLayout()
-        self.combo_lib_esistente = QComboBox()
-        self.btn_sfoglia_lib = QPushButton("Sfoglia...")
-        self.btn_sfoglia_lib.clicked.connect(self._sfoglia_vlib)
-        riga_lib.addWidget(self.combo_lib_esistente)
-        riga_lib.addWidget(self.btn_sfoglia_lib)
-
-        self.edit_nuova_lib_id = QLineEdit()
-        self.edit_nuova_lib_id.setPlaceholderText("ID nuova libreria")
-        self.edit_nuova_lib_nome = QLineEdit()
-        self.edit_nuova_lib_nome.setPlaceholderText("Nome nuova libreria")
-        self.combo_es_esistente = QComboBox()
-
-        self.btn_aggiungi_memoria = QPushButton("Metti algoritmo random in memoria")
-        self.btn_aggiungi_memoria.clicked.connect(self._aggiungi_in_memoria)
-
-        form.addRow("Nome:", self.edit_nome_es)
-        form.addRow("Descrizione:", self.edit_desc_es)
-        form.addRow("Livello:", self.edit_livello_vlib)
-        form.addRow("Modalità svolgimento:", self.combo_modalita_sol)
-        form.addRow("Termini random:", self.spin_num_termini)
-        form.addRow("Prodotti random:", self.spin_num_moltiplicati)
-        form.addRow("Max den random:", self.spin_max_den)
-        form.addRow("", self.chk_annidata)
-        form.addRow("", self.chk_mescola)
-        form.addRow("Destinazione:", self.combo_azione)
-        form.addRow("Libreria:", riga_lib)
-        form.addRow("ID nuova lib:", self.edit_nuova_lib_id)
-        form.addRow("Nome nuova lib:", self.edit_nuova_lib_nome)
-        form.addRow("Esercizio target:", self.combo_es_esistente)
-
-        layout.addWidget(box_es)
-
-        box_mem = QGroupBox("Esercizi random in memoria")
-        lay_mem = QVBoxLayout(box_mem)
-        lay_mem.setContentsMargins(6, 3, 6, 3)
-        self.lista_memoria = QListWidget()
-        lay_mem.addWidget(self.lista_memoria)
-
-        # Riga 1 (Gestione Memoria): pulsanti affiancati in orizzontale.
-        riga_memoria = QHBoxLayout()
-        self.btn_metti_memoria = self.btn_aggiungi_memoria
-        self.btn_rimuovi_memoria = QPushButton("Rimuovi")
-        self.btn_rimuovi_memoria.clicked.connect(self._rimuovi_selezionato)
-        self.btn_rimuovi_mem = self.btn_rimuovi_memoria  # alias storico
-        riga_memoria.addWidget(self.btn_metti_memoria)
-        riga_memoria.addWidget(self.btn_rimuovi_memoria)
-        lay_mem.addLayout(riga_memoria)
-
-        # Riga 2 (Azioni Salvataggio): un pulsante per ciascuna destinazione.
-        riga_salva = QHBoxLayout()
-        self.btn_salva_nuova = QPushButton("Salva nuova")
-        self.btn_salva_nuova.clicked.connect(lambda _c=False: self._salva_azione(0))
-        self.btn_aggiungi_esistente = QPushButton("Aggiungi a esistente")
-        self.btn_aggiungi_esistente.clicked.connect(lambda _c=False: self._salva_azione(1))
-        self.btn_sovrascrivi = QPushButton("Sovrascrivi")
-        self.btn_sovrascrivi.clicked.connect(lambda _c=False: self._salva_azione(2))
-        riga_salva.addWidget(self.btn_salva_nuova)
-        riga_salva.addWidget(self.btn_aggiungi_esistente)
-        riga_salva.addWidget(self.btn_sovrascrivi)
-        lay_mem.addLayout(riga_salva)
-
-        layout.addWidget(box_mem)
+        self._costruisci_gui(layout)
 
         self.setMinimumHeight(0)
         politica = self.sizePolicy()
@@ -1867,7 +1784,132 @@ class PannelloLibrerieVlibWidget(QWidget):
         self.setSizePolicy(politica)
 
         self._ricarica_librerie_esistenti()
-        self._aggiorna_stato_libreria_target()
+        self._aggiorna_stato_controlli()
+
+    def set_pannello_soluzioni(self, pannello: PannelloSoluzioniWidget | None) -> None:
+        """Collega il pannello Soluzioni da cui ereditare la modalità di svolgimento."""
+        self._pannello_soluzioni = pannello
+
+    @property
+    def combo_modalita_sol(self) -> QComboBox:
+        """Alias di compatibilità: la modalità vive nel pannello Soluzioni."""
+        if self._pannello_soluzioni is not None:
+            return self._pannello_soluzioni.combo_algoritmo
+        return self._combo_modalita_compat
+
+    def _modalita_soluzione_attiva(self) -> str:
+        if self._pannello_soluzioni is not None:
+            return self._pannello_soluzioni.modalita_attiva()
+        return self._combo_modalita_compat.currentText() or "gerarchico_ast"
+
+    def _costruisci_gui(self, layout: QVBoxLayout) -> None:
+        """Costruisce il pannello su righe orizzontali compatte."""
+        box_es = QGroupBox("Algoritmo RANDOM + svolgimento per libreria (.vlib)")
+        box_es.setMinimumHeight(0)
+        righe_es = QVBoxLayout(box_es)
+        righe_es.setContentsMargins(6, 3, 6, 3)
+        righe_es.setSpacing(4)
+
+        # Riga 1 - metadati dell'esercizio.
+        riga_1 = QHBoxLayout()
+        riga_1.setSpacing(4)
+        self.edit_nome_es = QLineEdit()
+        self.edit_nome_es.setPlaceholderText("Nome esercizio")
+        self.edit_desc_es = QLineEdit()
+        self.edit_desc_es.setPlaceholderText("Descrizione esercizio")
+        self.combo_livello_es = QComboBox()
+        for etichetta, valore in (
+            ("Base", "livellobase"),
+            ("1", "livello1"),
+            ("2", "livello2"),
+            ("3", "livello3"),
+            ("4", "livello4"),
+            ("5", "livello5"),
+            ("6", "livello6"),
+            ("7", "livello7"),
+        ):
+            self.combo_livello_es.addItem(etichetta, valore)
+        # Compatibilità: vecchio combo modalità, non più mostrato nel pannello.
+        # La modalità attiva viene ereditata dal pannello Soluzioni quando collegato.
+        self._combo_modalita_compat = QComboBox(self)
+        self._combo_modalita_compat.addItems(list(PannelloSoluzioniWidget.MODALITA_ALGORITMI))
+        self._combo_modalita_compat.setCurrentText("gerarchico_ast")
+        self._combo_modalita_compat.hide()
+        riga_1.addWidget(self.edit_nome_es, 2)
+        riga_1.addWidget(self.edit_desc_es, 3)
+        riga_1.addWidget(QLabel("Livello:"))
+        riga_1.addWidget(self.combo_livello_es)
+        righe_es.addLayout(riga_1)
+
+        # Riga 2 - destinazione della libreria.
+        riga_2 = QHBoxLayout()
+        riga_2.setSpacing(4)
+        self.combo_azione = QComboBox()
+        self.combo_azione.addItems([
+            "Nuova libreria",
+            "Aggiungi a libreria esistente",
+            "Sovrascrivi intera libreria",
+        ])
+        self.combo_azione.currentIndexChanged.connect(self._aggiorna_stato_controlli)
+        self.combo_lib_esistente = QComboBox()
+        riga_2.addWidget(QLabel("Destinazione:"))
+        riga_2.addWidget(self.combo_azione, 2)
+        riga_2.addWidget(QLabel("Libreria esistente:"))
+        riga_2.addWidget(self.combo_lib_esistente, 3)
+        righe_es.addLayout(riga_2)
+
+        # Riga 3 - parametri della nuova libreria e bersaglio.
+        riga_3 = QHBoxLayout()
+        riga_3.setSpacing(4)
+        self.edit_nuova_lib_id = QLineEdit()
+        self.edit_nuova_lib_id.setPlaceholderText("ID nuova libreria")
+        self.edit_nuova_lib_nome = QLineEdit()
+        self.edit_nuova_lib_nome.setPlaceholderText("Nome nuova libreria")
+        self.edit_es_target = QLineEdit()
+        self.edit_es_target.setPlaceholderText("Esercizio target")
+        riga_3.addWidget(self.edit_nuova_lib_id, 2)
+        riga_3.addWidget(self.edit_nuova_lib_nome, 2)
+        riga_3.addWidget(QLabel("Esercizio target:"))
+        riga_3.addWidget(self.edit_es_target, 3)
+        righe_es.addLayout(riga_3)
+
+        layout.addWidget(box_es)
+
+        box_mem = QGroupBox("Esercizi random in memoria")
+        lay_mem = QVBoxLayout(box_mem)
+        lay_mem.setContentsMargins(6, 3, 6, 3)
+        lay_mem.setSpacing(4)
+        self.lista_memoria = QListWidget()
+        self.lista_memoria.setMinimumHeight(70)
+        self.lista_memoria.setMaximumHeight(120)
+        lay_mem.addWidget(self.lista_memoria)
+
+        # Riga 4 - azioni sulla memoria.
+        riga_memoria = QHBoxLayout()
+        self.btn_aggiungi_memoria = QPushButton("Metti esercizio in memoria")
+        self.btn_aggiungi_memoria.clicked.connect(self._aggiungi_in_memoria)
+        self.btn_metti_memoria = self.btn_aggiungi_memoria
+        self.btn_rimuovi_memoria = QPushButton("Rimuovi selezionato")
+        self.btn_rimuovi_memoria.clicked.connect(self._rimuovi_selezionato)
+        self.btn_rimuovi_mem = self.btn_rimuovi_memoria  # alias storico
+        riga_memoria.addWidget(self.btn_metti_memoria)
+        riga_memoria.addWidget(self.btn_rimuovi_memoria)
+        lay_mem.addLayout(riga_memoria)
+
+        # Riga 5 - azioni di salvataggio su file.
+        riga_salva = QHBoxLayout()
+        self.btn_salva_nuova = QPushButton("Salva Nuova Libreria")
+        self.btn_salva_nuova.clicked.connect(lambda _c=False: self._salva_azione(0))
+        self.btn_aggiungi_esistente = QPushButton("Aggiungi a Libreria")
+        self.btn_aggiungi_esistente.clicked.connect(lambda _c=False: self._salva_azione(1))
+        self.btn_sovrascrivi = QPushButton("Sovrascrivi Libreria")
+        self.btn_sovrascrivi.clicked.connect(lambda _c=False: self._salva_azione(2))
+        riga_salva.addWidget(self.btn_salva_nuova)
+        riga_salva.addWidget(self.btn_aggiungi_esistente)
+        riga_salva.addWidget(self.btn_sovrascrivi)
+        lay_mem.addLayout(riga_salva)
+
+        layout.addWidget(box_mem)
 
     def imposta_tipo_corrente(self, tipo_numero: str) -> None:
         self.tipo_corrente = tipo_numero
@@ -1879,46 +1921,42 @@ class PannelloLibrerieVlibWidget(QWidget):
                 self.combo_lib_esistente.addItem(str(p.relative_to(self.cartella_librerie)), str(p))
         self._popola_esercizi_da_libreria()
 
-    def _sfoglia_vlib(self) -> None:
-        percorso, _ = QFileDialog.getOpenFileName(
-            self, "Seleziona file .vlib", str(self.cartella_librerie), "File VLIB (*.vlib)"
-        )
-        if percorso:
-            idx = self.combo_lib_esistente.findData(percorso)
-            if idx == -1:
-                self.combo_lib_esistente.addItem(Path(percorso).name, percorso)
-                idx = self.combo_lib_esistente.count() - 1
-            self.combo_lib_esistente.setCurrentIndex(idx)
-            self._popola_esercizi_da_libreria()
-
     def set_studio_radice(self, radice: NodoTermine | None) -> None:
         """Imposta il riferimento alla radice dell'albero NodoTermine attuale della lavagna.
         Viene usato per serializzare i conteggi reali dei termini nell'esercizio VLIB."""
         self._studio_radice = radice
 
     def _popola_esercizi_da_libreria(self) -> None:
-        self.combo_es_esistente.clear()
+        """Aggiorna il completamento automatico dell'esercizio target."""
+        nomi: list[str] = []
         percorso_str = self.combo_lib_esistente.currentData()
-        if not percorso_str:
-            return
-        p = Path(percorso_str)
-        if not p.exists():
-            return
-        testo = p.read_text(encoding="utf-8", errors="ignore")
-        for m in re.finditer(r"^ESERCIZIO\s+(.+)$", testo, flags=re.MULTILINE):
-            self.combo_es_esistente.addItem(m.group(1).strip())
+        if percorso_str:
+            p = Path(percorso_str)
+            if p.exists():
+                testo = p.read_text(encoding="utf-8", errors="ignore")
+                nomi = [
+                    m.group(1).strip()
+                    for m in re.finditer(r"^ESERCIZIO\s+(.+)$", testo, flags=re.MULTILINE)
+                ]
+        completatore = QCompleter(nomi, self.edit_es_target)
+        completatore.setCaseSensitivity(Qt.CaseInsensitive)
+        completatore.setFilterMode(Qt.MatchContains)
+        self.edit_es_target.setCompleter(completatore)
 
-    def _aggiorna_stato_libreria_target(self) -> None:
+    def _aggiorna_stato_controlli(self) -> None:
+        """Abilita/disabilita i campi in base alla destinazione scelta."""
         idx = self.combo_azione.currentIndex()
         is_nuova = idx == 0
         is_modifica = idx == 2
         self.edit_nuova_lib_id.setEnabled(is_nuova)
         self.edit_nuova_lib_nome.setEnabled(is_nuova)
         self.combo_lib_esistente.setEnabled(not is_nuova)
-        self.btn_sfoglia_lib.setEnabled(not is_nuova)
-        self.combo_es_esistente.setEnabled(is_modifica)
+        self.edit_es_target.setEnabled(is_modifica)
         if not is_nuova:
             self._popola_esercizi_da_libreria()
+
+    # Alias storico mantenuto per compatibilità con eventuali chiamate esterne.
+    _aggiorna_stato_libreria_target = _aggiorna_stato_controlli
 
     def _nomi_esercizi_esistenti_in_libreria(self, percorso: Path | None) -> set[str]:
         nomi: set[str] = set()
@@ -1934,7 +1972,7 @@ class PannelloLibrerieVlibWidget(QWidget):
     def _aggiungi_in_memoria_impl(self) -> None:
         nome = self.edit_nome_es.text().strip()
         desc = self.edit_desc_es.text().strip()
-        livello = self.edit_livello_vlib.text().strip() or "livellobase"
+        livello = self.combo_livello_es.currentData() or "livellobase"
         if not nome or not desc:
             QMessageBox.warning(self, "Campi obbligatori", "Inserisci Nome e Descrizione.")
             return
@@ -1976,7 +2014,7 @@ class PannelloLibrerieVlibWidget(QWidget):
                 QMessageBox.warning(self, "Libreria mancante", "Seleziona una libreria esistente.")
                 return
             percorso_target = Path(percorso_str)
-            es_sost = self.combo_es_esistente.currentText().strip()
+            es_sost = self.edit_es_target.text().strip()
             if not es_sost:
                 QMessageBox.warning(self, "Esercizio mancante", "Seleziona l'esercizio da modificare.")
                 return
@@ -1989,7 +2027,7 @@ class PannelloLibrerieVlibWidget(QWidget):
         # Serializza i conteggi reali e la gerarchia ricorsiva dell'albero AST
         struttura_ast = serializza_struttura_ast(
             self._studio_radice,
-            max_den_predefinito=self.spin_max_den.value(),
+            max_den_predefinito=self.MAX_DEN_PREDEFINITO,
         )
         n_termini = (
             len(self._studio_radice.espansione)
@@ -2014,12 +2052,12 @@ class PannelloLibrerieVlibWidget(QWidget):
             modalita_salvataggio=cod_az,
             libreria_target=str(percorso_target),
             esercizio_da_sostituire=es_sost,
-            annidata=self.chk_annidata.isChecked(),
-            mescola=self.chk_mescola.isChecked(),
-            max_den=self.spin_max_den.value(),
+            annidata=True,
+            mescola=True,
+            max_den=self.MAX_DEN_PREDEFINITO,
             numero_numeri=n_termini,
             numeri_moltiplicati=n_moltiplicati,
-            modalita_soluzione=self.combo_modalita_sol.currentText(),
+            modalita_soluzione=self._modalita_soluzione_attiva(),
             dati_extra={
                 "lib_id": lib_id,
                 "lib_nome": lib_nome,
@@ -2369,7 +2407,11 @@ class StudioEspressioniWidget(QWidget):
         tabs.addTab(self.pannello_soluzioni, "Soluzioni")
 
         cartella_lib = self._cartella_librerie_default()
-        self.pannello_librerie = PannelloLibrerieVlibWidget(cartella_lib, studio_radice=self.radice)
+        self.pannello_librerie = PannelloLibrerieVlibWidget(
+            cartella_lib,
+            studio_radice=self.radice,
+            pannello_soluzioni=self.pannello_soluzioni,
+        )
         self.pannello_librerie.set_studio_radice(self.radice)
         tabs.addTab(self.pannello_librerie, "Librerie & Salvataggio")
 
