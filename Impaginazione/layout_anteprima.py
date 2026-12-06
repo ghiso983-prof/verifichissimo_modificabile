@@ -408,26 +408,35 @@ def genera_anteprima_verifiche_modale(
     """
     from core.motore_verifica import _divis, _inizio_html, _riga_esercizio
     from Impaginazione.opzioni_anteprima import (
-        altezza_utile_pagina,
         applica_opzioni_output,
         dimensioni_pagina,
     )
 
     if not verifiche:
         return genera_anteprima_messaggio("Nessuna verifica generata.")
-    larghezza, _ = dimensioni_pagina(formato_pagina)
-    massima = altezza_utile_pagina(formato_pagina) - 6
+    larghezza_px, altezza_px = dimensioni_pagina(formato_pagina)
+    larghezza_mm = round(larghezza_px * 25.4 / 96, 1)
+    altezza_mm = round(altezza_px * 25.4 / 96, 1)
+    massima = altezza_px
     colonne = 2 if tipo_impaginazione == "ottimizzata" else 1
 
     parti = [
         _inizio_html(font_size, font_family=font_family),
+        # Resa "foglio di carta": sfondo grigio neutro e fogli A4 bianchi
+        # centrati con ombra, margini e proporzioni reali.
         "<style>"
-        "body{background:#e2e8f0;margin:0;padding:10px;}"
-        f".scheda-verifica{{background:#fff;box-sizing:border-box;"
-        f"width:{larghezza}px;max-width:100%;margin:0 auto 14px;"
-        "padding:15mm;box-shadow:0 1px 4px rgba(0,0,0,.2);}"
-        ".scheda-verifica{break-after:page;page-break-after:always;}"
-        ".scheda-verifica:last-child{break-after:auto;page-break-after:auto;}"
+        "body{background-color:#e5e7eb !important;margin:0;padding:20px 0;"
+        "display:flex;flex-direction:column;align-items:center;"
+        'font-family:"Segoe UI", Arial, sans-serif;}'
+        f".foglio-a4{{background:#ffffff !important;width:{larghezza_mm}mm;"
+        f"min-height:{altezza_mm}mm;padding:15mm 20mm;margin-bottom:25px;"
+        "box-shadow:0 4px 15px rgba(0,0,0,0.18);border-radius:2px;"
+        "box-sizing:border-box;position:relative;page-break-after:always;}"
+        ".foglio-a4:last-child{page-break-after:auto;}"
+        ".quesito-row{display:flex !important;"
+        "justify-content:space-between !important;"
+        "align-items:baseline !important;width:100% !important;"
+        "margin-bottom:8px;}"
         ".intestazione-anteprima{font-weight:bold;margin-bottom:8px;}"
         "</style>",
     ]
@@ -437,7 +446,8 @@ def genera_anteprima_verifiche_modale(
             titolo = str(titoli[indice] or "")
         titolo = titolo.strip() or f"Verifica N. {verifica.numero_versione}"
         parti.append(
-            f"<section class='scheda-verifica' data-altezza-massima='{massima}'>"
+            f"<section class='scheda-verifica foglio-a4' "
+            f"data-altezza-massima='{massima}'>"
             f"<div class='intestazione-anteprima'>{html.escape(titolo)}</div>"
             f"<div class='esercizi-anteprima' data-colonne='{colonne}'>"
         )

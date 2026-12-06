@@ -211,8 +211,9 @@ Le opzioni sono applicate esclusivamente all'HTML già generato da `Impaginazion
 | Intestazione verifica | `Verifica N. n` oppure nome alunno | Il numero compare in modalità numerazione; con classe e assegnazione «per nome» compare l'alunno. Nessun titolo generico. |
 | Numerazione esercizi | `1)`, `2)`, ... | Il numero resta sulla stessa riga del quesito (`white-space: nowrap`). |
 | Riga esercizio | Flexbox | Numero, espressione e punteggio sulla stessa riga (`align-items: baseline`); i `<p>` interni al testo diventano inline. |
-| Auto-fit font | automatico | Se un esercizio eccede la larghezza utile, il font scende progressivamente (fino a 10px) senza spezzare la formula né generare errore. |
+| Auto-fit font | automatico | Se un esercizio eccede la larghezza utile, il font scende progressivamente (fino a 10px nell'anteprima) senza spezzare la formula né generare errore. Nella stampa il font scala 16 → 15/14/13/12/11px in proporzione all'occupazione, senza reset forzato a 16px. |
 | Vincolo pagina singola | automatico | Ogni scheda/verifica viene ridotta di font fino a rientrare in una pagina, salvo esercizi più lunghi di una pagina intera. `versioni_per_pagina` è fissato a `1`: nessuna verifica viene spezzata o accorpata a un'altra nello stesso foglio. |
+| Foglio di anteprima | A4/A3/Letter/Legal | Fogli bianchi centrati su sfondo grigio `#e5e7eb`, con ombra reale e proporzioni del formato; ogni foglio è separato dal successivo. |
 | Anteprima | tutte le verifiche | La finestra mostra l'intero documento generato, una scheda per verifica, non solo la prima. |
 | Svolgimenti | «SVOLGIMENTI E SOLUZIONI» | Sempre su riga/sezione dedicata, separata dagli esercizi. |
 | Salvataggio | in-memory → Output | L'anteprima si genera interamente in memoria (nessun file in `Output/`). I file PDF/HTML vengono scritti solo al clic su «CONFERMA E GENERA PDF FINALE». |

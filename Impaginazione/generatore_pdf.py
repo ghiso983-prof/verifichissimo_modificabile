@@ -178,25 +178,29 @@ class AnalisiImpaginazione:
 
 # Base tipografica e limiti dell'adattamento automatico.
 FONT_SIZE_BASE = 16
-FONT_SIZE_MIN = 14
+# Il font scala fino a 11px per far rientrare la verifica in un solo foglio A4.
+FONT_SIZE_MIN = 11
 FONT_SIZE_MAX = 18
 SOGLIA_RIEMPIMENTO_MINIMO = 0.75
 SOGLIA_RIEMPIMENTO = 0.80
+# Mantenuta per compatibilità: non forza più il ritorno a 16px.
 SOGLIA_STRARIPAMENTO = 1.15
 
 
 def _font_size_per_occupazione(rapporto: float) -> int:
-    """Sceglie il font (14-18px) in base all'occupazione stimata della pagina.
+    """Sceglie il font (11-18px) in base all'occupazione stimata della pagina.
 
-    - oltre il +15% lascia 16px e il testo scorre su più pagine;
-    - appena oltre la pagina riduce di 1-2px per farla rientrare;
+    - oltre la pagina il font scende in proporzione (15, 14, 13, 12, 11px)
+      finché la verifica rientra in un singolo foglio A4;
     - sotto il 75-80% aumenta di 1-2px per riempire la pagina.
     """
-    if rapporto > SOGLIA_STRARIPAMENTO:
+    if rapporto <= 0:
         return FONT_SIZE_BASE
     if rapporto > 1.0:
-        riduzione = 1 if rapporto <= 1.075 else 2
-        return max(FONT_SIZE_MIN, FONT_SIZE_BASE - riduzione)
+        # L'altezza scala quasi linearmente col font: il valore obiettivo è
+        # la dimensione base divisa per l'occupazione stimata.
+        obiettivo = int(FONT_SIZE_BASE / rapporto)
+        return max(FONT_SIZE_MIN, min(FONT_SIZE_BASE, obiettivo))
     if rapporto < SOGLIA_RIEMPIMENTO_MINIMO:
         return min(FONT_SIZE_MAX, FONT_SIZE_BASE + 2)
     if rapporto < SOGLIA_RIEMPIMENTO:
@@ -211,11 +215,10 @@ def analizza_spazio(
     """Stima lo spazio e stabilisce automaticamente font e verifiche per pagina.
 
     La stima parte da 16px e confronta l'altezza dell'elaborato con lo spazio
-    utile della pagina (A4/LETTER): se il contenuto supera di poco la pagina
-    il font scende fino a 14px, se occupa meno del 75-80% sale fino a 18px,
-    mentre oltre il +15% resta 16px e il testo fluisce su più pagine.
-    Il numero di verifiche per pagina viene calcolato dalla verifica più alta,
-    così nessuna verifica completa viene tagliata.
+    utile della pagina (A4/LETTER): se il contenuto supera la pagina il font
+    scende in proporzione fino a 11px, se occupa meno del 75-80% sale fino a
+    18px. Il numero di verifiche per pagina viene calcolato dalla verifica più
+    alta, così nessuna verifica completa viene tagliata.
     """
     formati_px = {
         "A4": (794, 1123),
@@ -242,7 +245,9 @@ def analizza_spazio(
                 testo = html.unescape(" ".join(testo.split()))
                 righe = max(1, math.ceil(len(testo) / caratteri_per_riga))
                 righe += str(getattr(es, "testo", "")).lower().count("<mfrac")
-                altezza += righe * altezza_riga + 40.0  # riga + spazio svolgimento
+                # Nessun padding fisso arbitrario: conta solo l'altezza reale
+                # stimata delle righe, così il font non viene gonfiato.
+                altezza += righe * altezza_riga
             altezze.append(altezza)
         return altezze
 
@@ -414,7 +419,6 @@ def _costruisci_html_unico_pdf(
     font_testo, font_matematica = coppia_tipografica(
         getattr(cfg, "font_family", "Segoe UI")
     )
-    per_pagina = _per_pagina(verifiche, cfg)
     formato = str(getattr(cfg, "formato_pagina", "A4")).upper()
     formati_css = {
         "A4": "A4 portrait",
@@ -461,14 +465,14 @@ def _costruisci_html_unico_pdf(
     intestazione = _intestazione_alunno()
 
     parti = [inizio_html, "<div class='pagi'>"]
+    masse = int(altezza_utile_pagina(cfg.formato_pagina))
 
-    for idx, v in enumerate(verifiche, start=1):
+    for v in verifiche:
         # Ogni verifica è una scheda A4 autonoma: nessun raggruppamento,
         # nessun spezzamento tra pagine diverse.
-        masse = altezza_utile_pagina(cfg.formato_pagina)
         parti.append(
             f"<section class='scheda-verifica' "
-            f"data-altezza-massima='{int(masse)}' "
+            f"data-altezza-massima='{masse}' "
             f"style='break-after: page; page-break-after: always;'>"
         )
         parti.append(_intestazione_verifica(v))
@@ -594,6 +598,8 @@ def salva_html_verifiche(
     if not cartella.is_absolute():
         cartella = Path(__file__).resolve().parent.parent / cartella
     cartella.mkdir(parents=True, exist_ok=True)
+    # Stessa regola della stampa PDF: 1 verifica = 1 pagina A4 autonoma.
+    configurazione.versioni_per_pagina = 1
     base_nome = (configurazione.nome_verifica or "verifica").strip()
     percorso = cartella / (nome_file or f"{base_nome}_verifiche.html")
     codice = _costruisci_html_unico_pdf(verifiche, base_nome, configurazione)

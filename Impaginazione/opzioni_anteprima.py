@@ -64,10 +64,14 @@ def _css_impaginazione(tipo: str) -> str:
     if tipo == "centrata":
         return (
             "<style id='opzioni-impaginazione'>"
-            ".pagi{margin-left:auto !important;margin-right:auto !important;}"
+            ".foglio-a4,.pagi{"
+            "margin-left:auto !important;margin-right:auto !important;}"
             ".intestazione-anteprima,h1,h2,.pagi{"
             "text-align:center !important;"
             "margin-left:auto !important;margin-right:auto !important;}"
+            # Anche le formule e il testo degli esercizi sono centrati.
+            ".es-testo,.testo-esercizio,.esercizi-anteprima{"
+            "text-align:center !important;}"
             "</style>"
         )
     if tipo == "ottimizzata":
@@ -177,8 +181,9 @@ def _css_numerazione() -> str:
     return (
         "<style id='opzioni-numerazione'>"
         ".numero-esercizio{white-space:nowrap;}"
-        ".es-riga{display:flex !important;justify-content:space-between;"
-        "align-items:baseline;width:100%;gap:12px;}"
+        ".es-riga,.quesito-row{display:flex !important;"
+        "justify-content:space-between !important;"
+        "align-items:baseline !important;width:100% !important;gap:12px;}"
         ".es-testo{flex:1 1 auto;min-width:0;}"
         ".es-testo>p{display:inline;margin:0;}"
         ".es-testo>p+p::before{content:' ';}"
