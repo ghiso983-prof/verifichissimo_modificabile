@@ -258,13 +258,18 @@ class DialogoAnteprima(QDialog):
         self._layout_sidebar.addWidget(gruppo)
 
     def _costruisci_minima_spaziatura(self) -> None:
-        """Nuovo selettore: Spaziatura Minima tra Verifiche (default 80px)."""
+        """Selettore: Spaziatura Minima tra Verifiche.
+
+        Default 80px per le verifiche, 20px per le batterie di esercizi.
+        """
         gruppo = QGroupBox("Spaziature & Layout", self)
         disposizione = QVBoxLayout(gruppo)
 
         self.spaziatura_minima = QSpinBox(gruppo)
         self.spaziatura_minima.setRange(10, 200)
-        self.spaziatura_minima.setValue(80)  # default 80px
+        self.spaziatura_minima.setValue(
+            80 if self.modalita == "verifica" else 20
+        )
         self.spaziatura_minima.setSuffix(" px")
         disposizione.addWidget(
             self._campo(

@@ -49,7 +49,10 @@ def _trova_eseguibile_browser() -> str | None:
 
 def _costruisci_html_per_pdf(verifica: VerificaGenerata, nome_verifica: str, cfg: ConfigurazioneGenerazione) -> str:
     """Costruisce il codice HTML ottimizzato per la stampa tipografica A4 su PDF."""
-    font_px = analizza_spazio([verifica], cfg).font_size_consigliato
+    # Dimensione del font decisa esclusivamente dall'utente: nessun auto-fit.
+    font_px = max(
+        8, int(getattr(cfg, "font_size", FONT_SIZE_BASE) or FONT_SIZE_BASE)
+    )
     font_testo, font_matematica = coppia_tipografica(
         getattr(cfg, "font_family", "Segoe UI")
     )
@@ -98,7 +101,7 @@ def _costruisci_html_per_pdf(verifica: VerificaGenerata, nome_verifica: str, cfg
         "  .es-blocco, .es-riga-testo {",
         "    break-inside: avoid;",
         "    page-break-inside: avoid;",
-        "    margin-bottom: 12px;",
+        "    margin-bottom: 16px;",
         "  }",
         "  .es-riga-testo {",
         "    display: flex;",
@@ -178,38 +181,29 @@ class AnalisiImpaginazione:
 
 # Fallback tipografico quando la configurazione non indica una dimensione.
 FONT_SIZE_BASE = 16
-# Il font scala fino a 11px per far rientrare la verifica in un solo foglio A4.
-FONT_SIZE_MIN = 11
 
 
 def _font_size_per_occupazione(
     rapporto: float, dimensione_base: int = FONT_SIZE_BASE
 ) -> int:
-    """Riduce il font scelto dall'utente solo se il contenuto non entra.
+    """Restituisce sempre la dimensione scelta dall'utente.
 
-    La dimensione base è quella della UI (``configurazione.font_size``): non
-    viene mai aumentata automaticamente. Se l'occupazione stimata supera la
-    pagina il font scende in proporzione (es. 20 → 15 → 12 → 11px).
+    Nessun auto-fit: il font non viene mai ridotto in base all'occupazione.
+    Se il contenuto è troppo alto, le verifiche scorrono sulla pagina
+    successiva mantenendo la dimensione impostata nella sidebar.
     """
-    base = max(8, int(dimensione_base or FONT_SIZE_BASE))
-    if rapporto <= 0 or rapporto <= 1.0:
-        return base
-    # L'altezza scala quasi linearmente col font: obiettivo = base / rapporto.
-    obiettivo = int(base / rapporto)
-    return max(min(base, FONT_SIZE_MIN), obiettivo)
+    return max(8, int(dimensione_base or FONT_SIZE_BASE))
 
 
 def analizza_spazio(
     verifiche: list[VerificaGenerata],
     configurazione: ConfigurazioneGenerazione,
 ) -> AnalisiImpaginazione:
-    """Stima lo spazio e stabilisce automaticamente font e verifiche per pagina.
+    """Stima lo spazio e calcola le verifiche complete per pagina.
 
-    La stima parte da 16px e confronta l'altezza dell'elaborato con lo spazio
-    utile della pagina (A4/LETTER): se il contenuto supera la pagina il font
-    scende in proporzione fino a 11px, se occupa meno del 75-80% sale fino a
-    18px. Il numero di verifiche per pagina viene calcolato dalla verifica più
-    alta, così nessuna verifica completa viene tagliata.
+    La dimensione del font è quella scelta dall'utente (nessun auto-fit): la
+    stima serve solo a calcolare quante verifiche intere entrano in un foglio
+    e a segnalare eventuali contenuti troppo alti per la pagina.
     """
     formati_px = {
         "A4": (794, 1123),
@@ -451,9 +445,14 @@ def _costruisci_html_unico_pdf(
             ".pagi{display:flex;flex-direction:column;"
             "justify-content:space-between;"
             f"min-height:{altezza_utile}px;}}"
-            f".scheda-verifica,.es-riga-testo{{margin-bottom:"
-            f"{spaziatura_minima}px !important;}}"
+            # Il selettore agisce SOLO sulla scheda verifica.
+            f".scheda-verifica{{margin-bottom:{spaziatura_minima}px !important;}}"
             ".scheda-verifica:last-child{margin-bottom:0 !important;}"
+            # Spaziatura interna tra esercizi: fissa, mai toccata dal selettore.
+            ".es-blocco,.es-riga-testo{margin-bottom:16px !important;}"
+            # Elementi interni all'esercizio: margini ridotti standard.
+            ".es-testo,.es-punteggio{margin-bottom:0 !important;}"
+            ".es-testo p,.es-riga p{margin-bottom:4px !important;}"
             "</style>",
             1,
         )

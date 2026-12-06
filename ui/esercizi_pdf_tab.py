@@ -302,8 +302,8 @@ class EserciziPdfTab(QWidget):
                     altezza_massima_scheda=None,
                     compatta_esercizi=False,
                 )
-                # Assicuriamo che la spaziatura minima sia rispettata nel CSS
-                html = self._fissa_spaziatura_minima(html, self.spaziatura_minima.value())
+                # La spaziatura è già applicata da _costruisci_html_unico_pdf
+                # leggendo cfg.spaziatura_minima.
                 # Aggiorniamo l'oggetto raccolta con il nuovo HTML
                 self._raccolta = replace(
                     self._raccolta,
@@ -319,25 +319,6 @@ class EserciziPdfTab(QWidget):
         self._firma_contenuto = contenuto
         self._firma_resa = resa
         return raccolta
-
-    def _fissa_spaziatura_minima(self, html: str, spaziatura_minima: int) -> str:
-        """Assicura che la spaziatura minima tra verifiche sia rispettata nel CSS.
-
-        Sostituisce margin-bottom:12px con margin-bottom:{spaziatura_minima}px
-        nelle regole .es-riga-testo ed .esercizio-anteprima, così la distanza
-        non può mai scendere sotto il valore selezionato dall'utente.
-        """
-        nuovo = html.replace(
-            "margin-bottom:12px",
-            f"margin-bottom:{spaziatura_minima}px",
-        )
-        # Gestisce anche il caso con eventuali spazi bianchi
-        if nuovo == html:
-            nuovo = html.replace(
-                "margin-bottom: 12px",
-                f"margin-bottom: {spaziatura_minima}px",
-            )
-        return nuovo
 
     def _genera_raccolta_con_html_unico(self) -> RaccoltaPreparata:
         """Genera la raccolta usando _costruisci_html_unico_pdf come unica sorgente di verità."""
@@ -375,8 +356,7 @@ class EserciziPdfTab(QWidget):
             altezza_massima_scheda=None,
             compatta_esercizi=False,
         )
-        # Assicuriamo che la spaziatura minima sia rispettata nel CSS
-        html = self._fissa_spaziatura_minima(html, self.spaziatura_minima.value())
+        # La spaziatura è già applicata da _costruisci_html_unico_pdf.
         # Aggiorniamo l'oggetto raccolta con il nuovo HTML
         raccolta = replace(raccolta, html=html)
         return raccolta

@@ -95,7 +95,6 @@ def _css_impaginazione(tipo: str) -> str:
 _SCRIPT_ADATTAMENTO = """
 <script id='opzioni-adattamento'>
 (function () {
-  var MIN = 10;
   function figliUtili(contenitore) {
     var figli = [];
     for (var j = 0; j < contenitore.children.length; j++) {
@@ -114,13 +113,8 @@ _SCRIPT_ADATTAMENTO = """
     nodo.style.width = precedente;
     return larghezza;
   }
-  function riduciFont(nodo, disponibile) {
-    var taglia = parseFloat(window.getComputedStyle(nodo).fontSize) || 16;
-    while (taglia > MIN && nodo.scrollWidth > disponibile + 1) {
-      taglia -= 1;
-      nodo.style.fontSize = taglia + 'px';
-    }
-  }
+  // Nessuna riduzione automatica del font: la dimensione è solo quella
+  // scelta dall'utente. Qui si decide soltanto 2 colonne / 1 colonna.
   function adattaContenitore(contenitore) {
     var figli = figliUtili(contenitore);
     var due = contenitore.getAttribute('data-colonne') !== '1';
@@ -138,31 +132,6 @@ _SCRIPT_ADATTAMENTO = """
     } else {
       contenitore.style.columnCount = due ? '2' : '1';
     }
-    var disponibile =
-      due ? contenitore.clientWidth / 2 - 6 : contenitore.clientWidth;
-    for (var k = 0; k < figli.length; k++) {
-      riduciFont(figli[k], disponibile);
-    }
-  }
-  function adattaSchede() {
-    var schede = document.querySelectorAll(
-      '.scheda-verifica[data-altezza-massima], .versione[data-altezza-massima]'
-    );
-    for (var s = 0; s < schede.length; s++) {
-      var scheda = schede[s];
-      var massima = parseFloat(scheda.getAttribute('data-altezza-massima'));
-      if (!massima) { continue; }
-      var righe = scheda.querySelectorAll('.es-riga');
-      var taglia = righe.length
-        ? (parseFloat(window.getComputedStyle(righe[0]).fontSize) || 16)
-        : 16;
-      while (scheda.scrollHeight > massima && taglia > MIN) {
-        taglia -= 1;
-        for (var r = 0; r < righe.length; r++) {
-          righe[r].style.fontSize = taglia + 'px';
-        }
-      }
-    }
   }
   function adatta() {
     var contenitori = document.querySelectorAll(
@@ -171,7 +140,6 @@ _SCRIPT_ADATTAMENTO = """
     for (var i = 0; i < contenitori.length; i++) {
       adattaContenitore(contenitori[i]);
     }
-    adattaSchede();
   }
   if (document.readyState === 'complete') { adatta(); }
   else { window.addEventListener('load', adatta); }
@@ -180,8 +148,13 @@ _SCRIPT_ADATTAMENTO = """
 """
 
 
-def _css_numerazione(spaziatura_minima: int | None = None) -> str:
-    """Riga esercizio unica e numero mai separato dal quesito."""
+def _css_numerazione() -> str:
+    """Riga esercizio unica e numero mai separato dal quesito.
+
+    Le spaziature qui definite sono interne agli esercizi (4-16px) e non
+    vengono mai modificate dal selettore "Spaziatura minima tra verifiche",
+    che agisce esclusivamente sulle schede verifica.
+    """
     return (
         "<style id='opzioni-numerazione'>"
         ".numero-esercizio{white-space:nowrap;}"
@@ -197,9 +170,12 @@ def _css_numerazione(spaziatura_minima: int | None = None) -> str:
         ".es-punteggio{white-space:nowrap;margin-left:10px;}"
         ".testo-esercizio>p,.testo-soluzione>p{display:inline;margin:0;}"
         ".testo-esercizio>p+p::before,.testo-soluzione>p+p::before{content:' ';}"
-        # Stessa spaziatura tra esercizi nell'anteprima e nel PDF.
-        ".es-riga-testo,.esercizio-anteprima{break-inside:avoid;"
-        "page-break-inside:avoid;margin-bottom:12px;}"
+        # Spaziatura fissa tra esercizi (interna alla verifica): 16px.
+        ".es-blocco,.es-riga-testo,.esercizio-anteprima{break-inside:avoid;"
+        "page-break-inside:avoid;margin-bottom:16px;}"
+        # Elementi interni all'esercizio: margini ridotti standard.
+        ".es-testo,.es-punteggio{margin-bottom:0 !important;}"
+        ".es-testo p,.es-riga p{margin-bottom:4px !important;}"
         "</style>"
     )
 
