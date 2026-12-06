@@ -16,11 +16,11 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
     QDialog,
-    QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -66,12 +66,13 @@ class DialogoAnteprima(QDialog):
 
         self.setWindowTitle("Anteprima e parametri")
         self.setModal(True)
-        self.resize(1280, 860)
-        self.setMinimumSize(980, 640)
+        self._adatta_alla_schermo()
 
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
-        self._timer.setInterval(350)
+        # Breve debounce: l'anteprima si aggiorna quasi istantaneamente anche
+        # quando un solo cambio di controllo emette più segnali.
+        self._timer.setInterval(120)
         self._timer.timeout.connect(self.anteprimaRichiesta.emit)
 
         radice = QVBoxLayout(self)
@@ -94,8 +95,19 @@ class DialogoAnteprima(QDialog):
                 else NamesSelector(services, self)
             )
             self.gruppo_alunni.layout().addWidget(self.names)
+            # Ogni cambio di Nominativi / Classe / Assegnazione rigenera
+            # subito l'anteprima, prima di leggere i conteggi aggiornati.
             self.names.modalitaChanged.connect(self._parametro_cambiato)
             self.names.classeChanged.connect(self._parametro_cambiato)
+            self.names.sorgente.currentIndexChanged.connect(
+                self._parametro_cambiato
+            )
+            self.names.classe.currentIndexChanged.connect(
+                self._parametro_cambiato
+            )
+            self.names.assegnazione.currentIndexChanged.connect(
+                self._parametro_cambiato
+            )
             self.names.modalitaChanged.connect(self._sincronizza_conteggi)
             self.names.classeChanged.connect(self._sincronizza_conteggi)
         else:
@@ -107,6 +119,32 @@ class DialogoAnteprima(QDialog):
     # ------------------------------------------------------------------
     # Costruzione dell'interfaccia
     # ------------------------------------------------------------------
+    def _adatta_alla_schermo(self) -> None:
+        """Dimensiona la modale all'85% dello schermo disponibile."""
+        schermo = QApplication.primaryScreen()
+        if schermo is None:
+            self.resize(1280, 860)
+            self.setMinimumSize(900, 560)
+            return
+        area = schermo.availableGeometry()
+        larghezza = max(640, int(area.width() * 0.85))
+        altezza = max(480, int(area.height() * 0.85))
+        self.resize(larghezza, altezza)
+        self.setMinimumSize(min(900, larghezza), min(560, altezza))
+
+    def _campo(
+        self, etichetta: str, widget: QWidget, genitore: QWidget
+    ) -> QWidget:
+        """Etichetta sopra il controllo, per compattare la sidebar."""
+        contenitore = QWidget(genitore)
+        disposizione = QVBoxLayout(contenitore)
+        disposizione.setContentsMargins(0, 0, 0, 0)
+        disposizione.setSpacing(2)
+        disposizione.addWidget(QLabel(etichetta, contenitore))
+        widget.setParent(contenitore)
+        disposizione.addWidget(widget)
+        return contenitore
+
     def _costruisci_anteprima(self, corpo: QHBoxLayout) -> None:
         contenitore = QWidget(self)
         contenitore.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -141,50 +179,69 @@ class DialogoAnteprima(QDialog):
         corpo.addWidget(barra, 0)
 
     def _costruisci_identificazione(self) -> None:
-        gruppo = QGroupBox("Identificazione e quantità", self)
-        form = QFormLayout(gruppo)
+        titolo = (
+            "File PDF"
+            if self.modalita == "esercizi"
+            else "Identificazione e quantità"
+        )
+        gruppo = QGroupBox(titolo, self)
+        disposizione = QVBoxLayout(gruppo)
         self.nome_file = QLineEdit("verifica", gruppo)
-        form.addRow("Nome file", self.nome_file)
-
-        self.versions = QSpinBox(gruppo)
-        self.versions.setRange(0, 1000)
-        self.versions.setValue(28)
-        self.semplificate = QSpinBox(gruppo)
-        self.semplificate.setRange(0, 1000)
-        self.semplificate.setValue(0)
+        disposizione.addWidget(
+            self._campo("Nome file PDF", self.nome_file, gruppo)
+        )
 
         self.conteggio_classe: QLabel | None = None
         if self.modalita == "verifica":
-            form.addRow("N. verifiche", self.versions)
-            form.addRow("N. semplificate", self.semplificate)
+            self.versions = QSpinBox(gruppo)
+            self.versions.setRange(0, 1000)
+            self.versions.setValue(28)
+            self.semplificate = QSpinBox(gruppo)
+            self.semplificate.setRange(0, 1000)
+            self.semplificate.setValue(0)
+            riga = QHBoxLayout()
+            riga.addWidget(self._campo("N. verifiche", self.versions, gruppo))
+            riga.addWidget(
+                self._campo("N. semplificate", self.semplificate, gruppo)
+            )
+            disposizione.addLayout(riga)
             self.conteggio_classe = QLabel("Inserimento manuale", gruppo)
             self.conteggio_classe.setWordWrap(True)
-            form.addRow(self.conteggio_classe)
+            disposizione.addWidget(self.conteggio_classe)
+        else:
+            # Le batterie non hanno conteggi: nessun input numerico ambiguo
+            # sopra il nome del PDF.
+            self.versions = None
+            self.semplificate = None
 
         self._layout_sidebar.addWidget(gruppo)
 
     def _costruisci_tipografia(self) -> None:
         gruppo = QGroupBox("Tipografia e formato", self)
-        form = QFormLayout(gruppo)
+        disposizione = QVBoxLayout(gruppo)
         self.font_size = QSpinBox(gruppo)
         self.font_size.setRange(8, 72)
         self.font_size.setValue(20)
-        form.addRow("Dimensione font", self.font_size)
-
         self.format = QComboBox(gruppo)
-        self.format.addItems(["A4", "Letter", "Legal"])
-        form.addRow("Formato pagina", self.format)
+        self.format.addItems(["A4", "A3", "Letter", "Legal"])
+
+        riga = QHBoxLayout()
+        riga.addWidget(self._campo("Dimensione font", self.font_size, gruppo))
+        riga.addWidget(self._campo("Formato pagina", self.format, gruppo))
+        disposizione.addLayout(riga)
 
         self.font_family = QComboBox(gruppo)
         self.font_family.addItems(
             ["Segoe UI", "Arial", "Times New Roman", "Calibri"]
         )
-        form.addRow("Tipo font", self.font_family)
+        disposizione.addWidget(
+            self._campo("Tipo font", self.font_family, gruppo)
+        )
 
         self.shuffle = QCheckBox("Mescola esercizi", gruppo)
         if self.modalita == "esercizi":
             self.shuffle.hide()
-        form.addRow(self.shuffle)
+        disposizione.addWidget(self.shuffle)
         self._layout_sidebar.addWidget(gruppo)
 
     def _costruisci_impaginazione(self) -> None:
@@ -208,6 +265,10 @@ class DialogoAnteprima(QDialog):
         ):
             self._gruppo_impaginazione.addButton(radio)
             disposizione.addWidget(radio)
+        self.gruppo_impaginazione = gruppo
+        # Le batterie di esercizi usano sempre l'impaginazione normale:
+        # la scelta non viene mostrata nella loro sidebar.
+        gruppo.setVisible(self.modalita != "esercizi")
         self._layout_sidebar.addWidget(gruppo)
 
     def _costruisci_alunni(self) -> None:
@@ -217,17 +278,21 @@ class DialogoAnteprima(QDialog):
         self._layout_sidebar.addWidget(self.gruppo_alunni)
 
     def _costruisci_azioni(self, radice: QVBoxLayout) -> None:
-        riga = QHBoxLayout()
+        # Widget dedicato: la barra resta sempre visibile in fondo alla
+        # finestra, indipendentemente dall'altezza disponibile.
+        contenitore = QWidget(self)
+        riga = QHBoxLayout(contenitore)
+        riga.setContentsMargins(0, 6, 0, 0)
         riga.addStretch(1)
-        self.annulla = QPushButton("✕ Annulla", self)
+        self.annulla = QPushButton("✕ Annulla", contenitore)
         self.annulla.setProperty("danger", True)
         self.conferma = QPushButton(
-            "🖨️ CONFERMA E GENERA PDF FINALE", self
+            "🖨️ CONFERMA E GENERA PDF FINALE", contenitore
         )
         self.conferma.setProperty("primary", True)
         riga.addWidget(self.annulla)
         riga.addWidget(self.conferma)
-        radice.addLayout(riga)
+        radice.addWidget(contenitore)
         self.annulla.clicked.connect(self.reject)
         self.conferma.clicked.connect(self.confermaRichiesta.emit)
 
@@ -237,10 +302,11 @@ class DialogoAnteprima(QDialog):
     def _collega_parametri(self) -> None:
         self.nome_file.textChanged.connect(self._parametro_cambiato)
         for spin in (self.versions, self.semplificate, self.font_size):
-            spin.valueChanged.connect(self._parametro_cambiato)
+            if spin is not None:
+                spin.valueChanged.connect(self._parametro_cambiato)
         for combo in (self.format, self.font_family):
-            combo.currentTextChanged.connect(self._parametro_cambiato)
-        self.shuffle.toggled.connect(self._parametro_cambiato)
+            combo.currentIndexChanged.connect(self._parametro_cambiato)
+        self.shuffle.stateChanged.connect(self._parametro_cambiato)
         for radio in (
             self.radio_normale,
             self.radio_centrata,
@@ -273,6 +339,8 @@ class DialogoAnteprima(QDialog):
             self.conteggio_classe.setText("Inserimento manuale")
 
     def tipo_impaginazione(self) -> str:
+        if self.modalita == "esercizi":
+            return "normale"
         if self.radio_ottimizzata.isChecked():
             return "ottimizzata"
         if self.radio_centrata.isChecked():

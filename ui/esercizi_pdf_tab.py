@@ -285,6 +285,9 @@ class EserciziPdfTab(QWidget):
             self.format.currentText(),
             self.dialogo_anteprima.tipo_impaginazione(),
             self.font_family.currentText(),
+            # L'auto-fit dell'anteprima riduce il font: la stima statica non
+            # deve impedire la visualizzazione.
+            solleva_su_problemi=False,
         )
         self._raccolta = raccolta
         self._firma_contenuto = contenuto
@@ -339,10 +342,24 @@ class EserciziPdfTab(QWidget):
     def _salva_pdf(self) -> bool:
         if self._raccolta is None:
             return False
+        forza = False
+        if self._raccolta.analisi.ha_problemi:
+            risposta = QMessageBox.question(
+                self,
+                "Raccolta PDF",
+                "La stima segnala contenuti vicini ai margini.\n"
+                "L'anteprima ha già ridotto il font: procedere comunque "
+                "con la stampa?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if risposta != QMessageBox.Yes:
+                return False
+            forza = True
         nome_file = f"{(self.name.text().strip() or 'esercizi')}.pdf"
         try:
             percorso = self.services.genera_raccolta_pdf(
-                self._raccolta, nome_file=nome_file
+                self._raccolta, nome_file=nome_file, forza=forza
             )
         except Exception as exc:
             QMessageBox.critical(

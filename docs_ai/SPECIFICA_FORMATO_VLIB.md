@@ -195,4 +195,23 @@ L'oggetto restituito da `crea_esercizio` (o un dizionario formattato) deve compr
 
 ## 5. Nota di allineamento (2026-12-06)
 
-La finestra modale di anteprima (`ui/dialogo_anteprima.py`) è un livello di sola interfaccia: non introduce nuove direttive, non modifica la grammatica `.vlib` e non altera il contratto di `def genera(dati)`. Gli esercizi mostrati nell'anteprima vengono eseguiti con lo stesso `EsecutoreLibrerieVlb` descritto in questo documento. Le opzioni di resa (centratura, due colonne, intestazioni) sono applicate esclusivamente all'HTML già generato da `Impaginazione/opzioni_anteprima.py`, mai al codice delle librerie o ai loro `DATI`.
+La finestra modale di anteprima (`ui/dialogo_anteprima.py`) è un livello di sola interfaccia: non introduce nuove direttive, non modifica la grammatica `.vlib` e non altera il contratto di `def genera(dati)`. Gli esercizi mostrati nell'anteprima vengono eseguiti con lo stesso `EsecutoreLibrerieVlb` descritto in questo documento.
+
+### 5.1 Opzioni di impaginazione e intestazione (solo resa HTML)
+
+Le opzioni sono applicate esclusivamente all'HTML già generato da `Impaginazione/opzioni_anteprima.py`, mai al codice delle librerie o ai loro `DATI`:
+
+| Opzione | Valori | Effetto |
+| :--- | :--- | :--- |
+| Tipo impaginazione | `normale`, `centrata`, `ottimizzata` | «Ottimizzata» usa due colonne solo se ogni esercizio sta entro mezza pagina; altrimenti fallback automatico a una colonna. Nelle batterie il selettore è nascosto e vale sempre `normale`. |
+| Formato pagina | `A4`, `A3`, `Letter`, `Legal` | Dimensione della pagina per anteprima e stampa PDF. |
+| Dimensione font | 8-72 | Dimensione del testo dell'esercizio. |
+| Tipo font | Segoe UI, Arial, Times New Roman, Calibri | Famiglia tipografica del testo. |
+| Mescola esercizi | sì/no | Ordine casuale delle posizioni nella verifica (non nelle batterie). |
+| Intestazione verifica | `Verifica N. n` oppure nome alunno | Il numero compare in modalità numerazione; con classe e assegnazione «per nome» compare l'alunno. Nessun titolo generico. |
+| Numerazione esercizi | `1)`, `2)`, ... | Il numero resta sulla stessa riga del quesito (`white-space: nowrap`). |
+| Riga esercizio | Flexbox | Numero, espressione e punteggio sulla stessa riga (`align-items: baseline`); i `<p>` interni al testo diventano inline. |
+| Auto-fit font | automatico | Se un esercizio eccede la larghezza utile, il font scende progressivamente (fino a 10px) senza spezzare la formula né generare errore. |
+| Vincolo pagina singola | automatico | Ogni scheda/verifica viene ridotta di font fino a rientrare in una pagina, salvo esercizi più lunghi di una pagina intera. |
+| Anteprima | tutte le verifiche | La finestra mostra l'intero documento generato, una scheda per verifica, non solo la prima. |
+| Svolgimenti | «SVOLGIMENTI E SOLUZIONI» | Sempre su riga/sezione dedicata, separata dagli esercizi. |

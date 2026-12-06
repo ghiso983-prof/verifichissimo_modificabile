@@ -202,33 +202,47 @@ Le tre pagine principali delegano la configurazione a un'unica finestra modale: 
 
 | Zona | Contenuto | Quota |
 | :--- | :--- | :--- |
-| Colonna sinistra | `QWebEngineView` con l'output reale del motore, formato A4 portrait | 65-70% |
+| Colonna sinistra | `QWebEngineView` con l'output reale del motore, pagina A4/A3 portrait | 65-70% |
 | Colonna destra | `QScrollArea` con la sidebar dei parametri | 30-35% |
 | Riga finale | `[ ✕ Annulla ]` e `[ 🖨️ CONFERMA E GENERA PDF FINALE ]` | intera larghezza |
 
-La finestra è modale (`QDialog.exec()`). L'anteprima viene ricostruita con un debounce di 350 ms quando cambia un parametro; durante la stampa la modale viene nascosta per non bloccare i dialoghi del motore (personalizzazione, spazio, esito) e viene riaperta solo in caso di errore.
+La finestra è modale (`QDialog.exec()`), dimensionata all'**85%** dello schermo disponibile (`QApplication.primaryScreen().availableGeometry()`), con minimi ridotti per i monitor piccoli. La sidebar destra è sempre dentro una `QScrollArea`; la barra azioni è un widget dedicato in fondo al layout radice, quindi resta visibile anche quando la finestra viene rimpicciolita. L'anteprima viene ricostruita con un debounce di **120 ms** quando cambia un parametro; durante la stampa la modale viene nascosta per non bloccare i dialoghi del motore (personalizzazione, spazio, esito) e viene riaperta solo in caso di errore.
+
+### A1. Anteprima completa e reattiva delle verifiche
+
+- **Tutte le verifiche**: `GenerateTab._anteprima_modale_html()` e `LevelsTab._anteprima_modale_html()` generano l'intero elenco di assegnazioni e passano a `genera_anteprima_verifiche_modale()`: ogni verifica è una `<section class="scheda-verifica">` con la propria intestazione e interruzione di pagina, non solo la prima.
+- **Segnali reattivi**: `DialogoAnteprima` collega `textChanged`, `valueChanged`, `currentIndexChanged` e `stateChanged` di tutti i controlli (Nome file, N. verifiche, N. semplificate, font, formato, tipo font, Mescola, radio di impaginazione) e i tre selettori dei nominativi (`sorgente`, `classe`, `assegnazione`). Ogni cambio emette `anteprimaRichiesta` e rigenera l'anteprima.
+- **Titoli**: `titolo_anteprima()` produce `Verifica N. n` in modalità numerazione e il nome dell'alunno quando la classe è selezionata con assegnazione «per nome».
 
 ### B. Controlli spostati dalle pagine principali
 
 | Sezione della sidebar | Controlli | Visibile per |
 | :--- | :--- | :--- |
-| Identificazione e quantità | Nome file, N. verifiche, N. semplificate, conteggio automatico dalla classe | Verifiche (per le batterie resta il solo Nome file) |
-| Tipografia e formato | Dimensione font, Formato pagina, Tipo font, Mescola esercizi | Verifiche e batterie (Mescola solo verifiche) |
+| Identificazione e quantità | `Nome file PDF`; riga affiancata `N. verifiche` + `N. semplificate`; conteggio automatico dalla classe | Verifiche (per le batterie resta il solo Nome file) |
+| Tipografia e formato | Riga affiancata `Dimensione font` + `Formato pagina` (A4/A3/Letter/Legal); `Tipo font`; `Mescola esercizi` | Verifiche e batterie (Mescola solo verifiche) |
 | Tipo impaginazione | `Normale`, `Centrata`, `Ottimizzata (2 colonne affiancate)` | Tutte |
 | Alunni e classe | `NamesSelector` / `NamesSelectorGenera`: Nominativi, Classe, Assegnazione | Solo verifiche |
+
+Ogni campo ha l'**etichetta sopra** l'input (`_campo()`), così le righe affiancate non allungano verticalmente la sidebar. In modalità batterie il primo controllo è direttamente `Nome file PDF`, senza pulsanti o input ambigui sopra di esso.
 
 Le pagine principali conservano esclusivamente elenco, composizione e pulsante blu «Genera verifica» / «Genera esercizi» / «Genera verifiche»: il pulsante apre la modale e non genera più direttamente.
 
 ### C. Collegamento ai motori esistenti
 
-- `Impaginazione/layout_anteprima.py::genera_anteprima_verifica_modale()` riusa `_inizio_html`, `_riga_esercizio` e `_divis` di `core/motore_verifica.py`; non ridefinisce il calcolo.
-- `Impaginazione/opzioni_anteprima.py::applica_opzioni_output()` è una trasformazione pura dell'HTML già generato: aggiunge solo CSS (centratura, due colonne) e normalizza l'intestazione «SVOLGIMENTI E SOLUZIONI» su una riga dedicata.
-- `Impaginazione/generatore_pdf.py` accetta un hook opzionale `trasformazione_html` in `genera_pdf_verifiche()` e `salva_html_verifiche()`; senza hook il comportamento storico è invariato.
-- `services/esercizi.py` accetta `tipo_impaginazione` in `genera_html_raccolta()`, `genera_pdf_raccolta()`, `prepara_raccolta()` e `genera_raccolta_pdf()`; il default `None`/`normale` mantiene l'output storico.
+- `Impaginazione/layout_anteprima.py::genera_anteprima_verifiche_modale()` riusa `_inizio_html`, `_riga_esercizio` e `_divis` di `core/motore_verifica.py`; non ridefinisce il calcolo. `genera_anteprima_verifica_modale()` resta come delega alla versione singola.
+- `Impaginazione/opzioni_anteprima.py::applica_opzioni_output()` è una trasformazione pura dell'HTML già generato: CSS, intestazioni, numerazione non spezzabile, raggruppamento in griglia e script di adattamento. Non tocca mai le funzioni di generazione.
+- `Impaginazione/generatore_pdf.py` accetta un hook opzionale `trasformazione_html` in `genera_pdf_verifiche()` e `salva_html_verifiche()`; senza hook il comportamento storico è invariato. `_costruisci_html_unico_pdf()` racchiude ogni verifica in `<div class='versione'>` (blocco indivisibile, già previsto dal CSS storico) per consentire il vincolo di pagina singola.
+- `services/esercizi.py` accetta `tipo_impaginazione` e `font_family` in `genera_html_raccolta()`, `genera_pdf_raccolta()`, `prepara_raccolta()` e `genera_raccolta_pdf()`; il default `None`/`normale` mantiene l'output storico.
 
-### D. Regole di intestazione dell'anteprima
+### D. Regole di intestazione e impaginazione dell'anteprima
 
-- Nessun titolo ridondante: niente «VERIFICA DI MATEMATICA» o frasi introduttive; gli esercizi iniziano direttamente da `1)`.
-- Solo in modalità classe compare il nome dell'alunno («per nome») oppure «Verifica N» («numerazione crescente»).
-- La dicitura «SVOLGIMENTI E SOLUZIONI» è sempre un blocco su riga dedicata (`h1`/`div`), mai inline con gli esercizi.
-- La modalità «Ottimizzata» usa `column-count: 2` con `break-inside: avoid` sui blocchi: due esercizi affiancati quando lo spazio lo consente.
+- **Anteprima integrale multi-verifica**: la colonna sinistra mostra TUTTE le verifiche generate, una scheda A4/A3 per verifica, con tutti gli esercizi (non solo il primo).
+- **Titolo**: nessun titolo fittizio («VERIFICA DI MATEMATICA»). In modalità numerazione compare `Verifica N. 1` (poi `N. 2`, ecc.); con classe e assegnazione «per nome» compare il nome dell'alunno.
+- **Numerazione**: il prefisso `1)`, `2)` viene racchiuso in `<span class="numero-esercizio">` con `white-space: nowrap` e `&nbsp;`, così non va mai a capo da solo.
+- **Riga esercizio unica (Flexbox)**: `.es-riga` è `display:flex; justify-content:space-between; align-items:baseline; width:100%`; i paragrafi interni al testo (`<p>` prodotti dalle librerie) diventano `display:inline`, così numero, espressione e punteggio restano sulla stessa riga.
+- **Centrata**: intestazione e sezioni ricevono `text-align:center !important; margin-left:auto !important; margin-right:auto !important`.
+- **Auto-fit font**: lo script `opzioni-adattamento` riduce progressivamente il font (fino a 10px) di ogni blocco che eccede la larghezza utile. In «Ottimizzata» usa una griglia a 2 colonne solo se la larghezza minima (`min-content`) di ogni esercizio sta in mezza pagina; altrimenti passa a una colonna e applica lo stesso auto-fit.
+- **Vincolo pagina singola**: ogni `.scheda-verifica` (anteprima) e `.versione` (PDF) riceve `data-altezza-massima`; lo script riduce il font finché la scheda non rientra nell'altezza utile, salvo un singolo esercizio fisicamente più lungo di una pagina. Nel PDF il limite è `altezza_utile_pagina(formato) / versioni_per_pagina`.
+- **Svolgimenti**: «SVOLGIMENTI E SOLUZIONI» è un blocco `h1` su riga dedicata; la sezione soluzioni delle batterie ha `page-break-before: always`, margine superiore e bordo di separazione dagli esercizi.
+- **Batterie**: il selettore di impaginazione è nascosto e la modalità è sempre «Normale»; lo spazio verticale tra esercizi scende a `0.3em` e la risposta a `1em`.
+- **Formati pagina**: A4, A3, Letter, Legal, sia per le verifiche sia per le batterie.

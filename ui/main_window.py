@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
@@ -43,14 +42,21 @@ from shiboken6 import isValid
 from Configurazione.compositore import CompositoreVerifiche
 from Configurazione.librerie_vlib import genera_contesto_ai
 from Configurazione.modelli import AssegnazioneVerifica, ConfigurazioneGenerazione, InfoEsercizio
-from Impaginazione.generatore_pdf import genera_pdf_verifiche, salva_html_verifiche
+from Impaginazione.generatore_pdf import (
+    analizza_spazio,
+    genera_pdf_verifiche,
+    salva_html_verifiche,
+)
 from Impaginazione.layout_anteprima import (
     genera_anteprima_esercizio,
     genera_anteprima_messaggio,
-    genera_anteprima_verifica_modale,
+    genera_anteprima_verifiche_modale,
 )
 from Impaginazione.layout_soluzioni import genera_file_soluzioni_html
-from Impaginazione.opzioni_anteprima import applica_opzioni_output
+from Impaginazione.opzioni_anteprima import (
+    altezza_utile_pagina,
+    applica_opzioni_output,
+)
 from Impaginazione.riepilogo_facilitati import genera_pdf_riepilogo
 from core.paths import BACKUP_DIR, CLASSI, LIBRERIE, MISURE_FILE, ROOT
 from layout.adattamento_gui import (
@@ -83,8 +89,20 @@ from ui.widgets import (
     ElementoComposizioneRiga,
     EsercizioRiga,
     GroupBox,
+    NamesSelector,
     OutputSelector,
 )
+
+
+def titolo_anteprima(names: NamesSelector, assegnazione: AssegnazioneVerifica) -> str:
+    """Titolo di una scheda: nome alunno oppure «Verifica N. n»."""
+    if (
+        names.modalita() == "classe"
+        and names.modalita_assegnazione() == "per nome"
+        and assegnazione.nome
+    ):
+        return assegnazione.nome
+    return f"Verifica N. {assegnazione.numero_verifica}"
 
 
 def area_scorrevole(widget: QWidget) -> QScrollArea:
@@ -177,8 +195,17 @@ def esporta(
     valida, errore = services.valida_cartella_output()
     if not valida:
         raise ValueError(errore)
+    # Ogni verifica deve stare in una pagina: il limite è lo spazio utile
+    # diviso per le verifiche che il motore dispone su ciascuna pagina.
+    per_pagina = int(getattr(cfg, "versioni_per_pagina", 0) or 0)
+    if per_pagina <= 0:
+        per_pagina = analizza_spazio(verifiche, cfg).verifiche_per_pagina
+    per_pagina = max(1, per_pagina)
+    altezza = altezza_utile_pagina(cfg.formato_pagina) / per_pagina
     trasforma = lambda codice: applica_opzioni_output(  # noqa: E731
-        codice, tipo_impaginazione
+        codice,
+        tipo_impaginazione,
+        altezza_massima_scheda=altezza,
     )
     pdfs = genera_pdf_verifiche(
         verifiche, cfg, output, False, trasformazione_html=trasforma
@@ -301,7 +328,7 @@ class GenerateTab(QWidget):
         self.dialogo_anteprima.apri()
 
     def _anteprima_modale_html(self) -> str:
-        """HTML di anteprima: una sola verifica, con le stesse funzioni del motore."""
+        """HTML di anteprima: TUTTE le verifiche generate, una scheda ciascuna."""
         try:
             if not self.compositore.elementi:
                 return genera_anteprima_messaggio(
@@ -313,11 +340,10 @@ class GenerateTab(QWidget):
                 return genera_anteprima_messaggio(
                     "Nessuna verifica da generare."
                 )
-            prima = assegnazioni[0]
             verifiche = genera_verifiche_da_assegnazioni(
                 self.compositore,
-                replace(cfg, numero_versioni=1),
-                [prima],
+                cfg,
+                assegnazioni,
                 {},
                 self.services,
                 tipo_assegnazione=self.names.modalita_assegnazione(),
@@ -326,24 +352,17 @@ class GenerateTab(QWidget):
                 return genera_anteprima_messaggio(
                     "Anteprima non disponibile."
                 )
-            verifica = verifiche[0]
-            classe = self.names.modalita() == "classe"
-            titolo = ""
-            if classe:
-                if (
-                    self.names.modalita_assegnazione() == "per nome"
-                    and prima.nome
-                ):
-                    titolo = prima.nome
-                else:
-                    titolo = f"Verifica {prima.numero_verifica}"
-            return genera_anteprima_verifica_modale(
-                verifica,
+            titoli = [
+                titolo_anteprima(self.names, assegnazione)
+                for assegnazione in assegnazioni
+            ]
+            return genera_anteprima_verifiche_modale(
+                verifiche,
                 font_size=cfg.font_size,
                 tipo_impaginazione=self.dialogo_anteprima.tipo_impaginazione(),
-                mostra_intestazione=classe,
-                titolo=titolo,
+                titoli=titoli,
                 font_family=cfg.font_family,
+                formato_pagina=cfg.formato_pagina,
             )
         except Exception as exc:  # l'anteprima non deve bloccare la finestra
             return genera_anteprima_messaggio(
@@ -952,7 +971,7 @@ class LevelsTab(QWidget):
         self.dialogo_anteprima.apri()
 
     def _anteprima_modale_html(self) -> str:
-        """HTML di anteprima: una sola verifica generata dal compositore livelli."""
+        """HTML di anteprima: TUTTE le verifiche generate dai livelli aggiunti."""
         try:
             compositore = self.compositore()
             if not compositore.elementi:
@@ -965,11 +984,10 @@ class LevelsTab(QWidget):
                 return genera_anteprima_messaggio(
                     "Nessuna verifica da generare."
                 )
-            prima = assegnazioni[0]
             verifiche = genera_verifiche_da_assegnazioni(
                 compositore,
-                replace(cfg, numero_versioni=1),
-                [prima],
+                cfg,
+                assegnazioni,
                 {},
                 self.services,
                 tipo_assegnazione=self.names.modalita_assegnazione(),
@@ -978,24 +996,17 @@ class LevelsTab(QWidget):
                 return genera_anteprima_messaggio(
                     "Anteprima non disponibile."
                 )
-            verifica = verifiche[0]
-            classe = self.names.modalita() == "classe"
-            titolo = ""
-            if classe:
-                if (
-                    self.names.modalita_assegnazione() == "per nome"
-                    and prima.nome
-                ):
-                    titolo = prima.nome
-                else:
-                    titolo = f"Verifica {prima.numero_verifica}"
-            return genera_anteprima_verifica_modale(
-                verifica,
+            titoli = [
+                titolo_anteprima(self.names, assegnazione)
+                for assegnazione in assegnazioni
+            ]
+            return genera_anteprima_verifiche_modale(
+                verifiche,
                 font_size=cfg.font_size,
                 tipo_impaginazione=self.dialogo_anteprima.tipo_impaginazione(),
-                mostra_intestazione=classe,
-                titolo=titolo,
+                titoli=titoli,
                 font_family=cfg.font_family,
+                formato_pagina=cfg.formato_pagina,
             )
         except Exception as exc:  # l'anteprima non deve bloccare la finestra
             return genera_anteprima_messaggio(

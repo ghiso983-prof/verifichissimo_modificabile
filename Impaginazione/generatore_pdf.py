@@ -218,6 +218,7 @@ def analizza_spazio(
     """
     formati_px = {
         "A4": (794, 1123),
+        "A3": (1123, 1587),
         "LETTER": (816, 1056),
         "LEGAL": (816, 1344),
     }
@@ -412,7 +413,12 @@ def _costruisci_html_unico_pdf(
     )
     per_pagina = _per_pagina(verifiche, cfg)
     formato = str(getattr(cfg, "formato_pagina", "A4")).upper()
-    formati_css = {"A4": "A4 portrait", "LETTER": "Letter portrait", "LEGAL": "Legal portrait"}
+    formati_css = {
+        "A4": "A4 portrait",
+        "A3": "A3 portrait",
+        "LETTER": "Letter portrait",
+        "LEGAL": "Legal portrait",
+    }
     formato_css = formati_css.get(formato, "A4 portrait")
 
     # Intestazione HTML con stili del vecchio sistema + regole @page per PDF
@@ -454,12 +460,16 @@ def _costruisci_html_unico_pdf(
     parti = [inizio_html, "<div class='pagi'>"]
 
     for idx, v in enumerate(verifiche, start=1):
+        # Ogni verifica è un blocco indivisibile: la finestra di anteprima e
+        # la stampa possono ridurne il font per il vincolo di pagina singola.
+        parti.append("<div class='versione'>")
         parti.append(_intestazione_verifica(v))
         parti.append(intestazione + "\n")
         for es in v.esercizi:
             testo_html = normalizza_matematica_html(es.testo)
             riga = _riga_esercizio(es.numero_esercizio, testo_html, es.punteggio)
             parti.append(f"<div class='es-riga-testo'>{riga} </br></div>\n")
+        parti.append("</div>")
 
         # Interruzione di pagina ogni `per_pagina` verifiche (come nel vecchio sistema)
         if idx % per_pagina == 0 and idx < len(verifiche):
@@ -479,13 +489,13 @@ def _genera_pdf_reportlab_unico(
     cfg: ConfigurazioneGenerazione,
 ) -> None:
     from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4, LETTER, LEGAL
+    from reportlab.lib.pagesizes import A3, A4, LETTER, LEGAL
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
     from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     formato = str(getattr(cfg, "formato_pagina", "A4")).upper()
-    pagesize = {"LETTER": LETTER, "LEGAL": LEGAL}.get(formato, A4)
+    pagesize = {"A3": A3, "LETTER": LETTER, "LEGAL": LEGAL}.get(formato, A4)
     font_size = max(9, min(16, int(cfg.font_size * 0.55)))
     stili = getSampleStyleSheet()
     stile_titolo = ParagraphStyle("VerificaTitle", parent=stili["Heading1"], fontSize=font_size + 2, leading=font_size + 4)

@@ -391,6 +391,73 @@ def genera_anteprima_messaggio(messaggio: str, font_size: int = 16) -> str:
     )
 
 
+def genera_anteprima_verifiche_modale(
+    verifiche: list[VerificaGenerata],
+    font_size: int = 20,
+    tipo_impaginazione: str = "normale",
+    titoli: list[str] | None = None,
+    font_family: str = "Segoe UI",
+    formato_pagina: str = "A4",
+) -> str:
+    """Anteprima integrale di TUTTE le verifiche generate per la finestra modale.
+
+    Ogni verifica diventa una scheda A4 (o A3) con intestazione propria e
+    interruzione di pagina. Riusa le stesse funzioni di ``core.motore_verifica``
+    senza modificarle. Il titolo è «Verifica N. n» oppure il nome dell'alunno;
+    nessun titolo generico.
+    """
+    from core.motore_verifica import _divis, _inizio_html, _riga_esercizio
+    from Impaginazione.opzioni_anteprima import (
+        altezza_utile_pagina,
+        applica_opzioni_output,
+        dimensioni_pagina,
+    )
+
+    if not verifiche:
+        return genera_anteprima_messaggio("Nessuna verifica generata.")
+    larghezza, _ = dimensioni_pagina(formato_pagina)
+    massima = altezza_utile_pagina(formato_pagina) - 6
+    colonne = 2 if tipo_impaginazione == "ottimizzata" else 1
+
+    parti = [
+        _inizio_html(font_size, font_family=font_family),
+        "<style>"
+        "body{background:#e2e8f0;margin:0;padding:10px;}"
+        f".scheda-verifica{{background:#fff;box-sizing:border-box;"
+        f"width:{larghezza}px;max-width:100%;margin:0 auto 14px;"
+        "padding:15mm;box-shadow:0 1px 4px rgba(0,0,0,.2);}"
+        ".scheda-verifica{break-after:page;page-break-after:always;}"
+        ".scheda-verifica:last-child{break-after:auto;page-break-after:auto;}"
+        ".intestazione-anteprima{font-weight:bold;margin-bottom:8px;}"
+        "</style>",
+    ]
+    for indice, verifica in enumerate(verifiche):
+        titolo = ""
+        if titoli and indice < len(titoli):
+            titolo = str(titoli[indice] or "")
+        titolo = titolo.strip() or f"Verifica N. {verifica.numero_versione}"
+        parti.append(
+            f"<section class='scheda-verifica' data-altezza-massima='{massima}'>"
+            f"<div class='intestazione-anteprima'>{html.escape(titolo)}</div>"
+            f"<div class='esercizi-anteprima' data-colonne='{colonne}'>"
+        )
+        for esercizio in verifica.esercizi:
+            riga = _riga_esercizio(
+                esercizio.numero_esercizio,
+                normalizza_matematica_html(esercizio.testo),
+                esercizio.punteggio,
+            )
+            parti.append(_divis(riga))
+        parti.append("</div></section>")
+    parti.append("</body></html>")
+    return applica_opzioni_output(
+        "".join(parti),
+        tipo_impaginazione,
+        normalizza_intestazioni=False,
+        altezza_massima_scheda=massima,
+    )
+
+
 def genera_anteprima_verifica_modale(
     verifica: VerificaGenerata,
     font_size: int = 20,
@@ -398,42 +465,16 @@ def genera_anteprima_verifica_modale(
     mostra_intestazione: bool = False,
     titolo: str = "",
     font_family: str = "Segoe UI",
+    formato_pagina: str = "A4",
 ) -> str:
-    """Anteprima della verifica per la finestra modale.
-
-    Riusa le stesse funzioni di ``core.motore_verifica`` senza modificarle.
-    Senza intestazione gli esercizi iniziano direttamente dal punto 1); in
-    modalità classe viene mostrato il nome dell'alunno o «Verifica N».
-    """
-    from core.motore_verifica import _divis, _inizio_html, _riga_esercizio
-    from Impaginazione.opzioni_anteprima import applica_opzioni_output
-
-    parti = [
-        _inizio_html(font_size, font_family=font_family),
-        "<div class='pagi'>",
-    ]
-    if mostra_intestazione:
-        testo = str(titolo or "").strip() or (
-            f"Verifica {verifica.numero_versione}"
-        )
-        parti.append(
-            "<div class='intestazione-anteprima'>"
-            f"{html.escape(testo)}"
-            "</div><br>"
-        )
-    parti.append("<div class='esercizi-anteprima'>")
-    for esercizio in verifica.esercizi:
-        riga = _riga_esercizio(
-            esercizio.numero_esercizio,
-            normalizza_matematica_html(esercizio.testo),
-            esercizio.punteggio,
-        )
-        parti.append(_divis(riga + " </br>"))
-    parti.append("</div></div></body></html>")
-    return applica_opzioni_output(
-        "".join(parti),
+    """Anteprima della singola verifica: delega alla versione multi-verifica."""
+    return genera_anteprima_verifiche_modale(
+        [verifica],
+        font_size,
         tipo_impaginazione,
-        normalizza_intestazioni=False,
+        [titolo] if mostra_intestazione else None,
+        font_family,
+        formato_pagina,
     )
 
 

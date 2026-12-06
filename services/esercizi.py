@@ -29,6 +29,7 @@ from core.motore_esercizi import genera_raccolta_da_dati
 # (CSS @page, larghezza px, altezza px) a 96 dpi.
 FORMATI_PAGINA: dict[str, tuple[str, int, int]] = {
     "A4": ("A4 portrait", 794, 1123),
+    "A3": ("A3 portrait", 1123, 1587),
     "LETTER": ("Letter portrait", 816, 1056),
     "LEGAL": ("Legal portrait", 816, 1344),
 }
@@ -215,6 +216,8 @@ def genera_html_raccolta(
             codice,
             tipo_impaginazione or "normale",
             font_family=font_family,
+            # Le batterie riducono lo spazio verticale tra gli esercizi.
+            compatta_esercizi=True,
         )
     return codice
 
@@ -273,12 +276,18 @@ def genera_pdf_raccolta(
     analisi: AnalisiImpaginazioneEsercizi | None = None,
     tipo_impaginazione: str | None = None,
     font_family: str | None = None,
+    forza: bool = False,
 ) -> Path:
-    """Genera l'unico PDF della raccolta, senza sovrascrivere file esistenti."""
+    """Genera l'unico PDF della raccolta, senza sovrascrivere file esistenti.
+
+    ``forza`` consente la stampa anche quando la stima statica segnala
+    contenuti fuori margine: l'auto-fit della finestra di anteprima riduce il
+    font e l'utente ha già confermato.
+    """
     analisi = analisi or analizza_impaginazione(
         esercizi, font_size, formato_pagina
     )
-    if analisi.ha_problemi:
+    if analisi.ha_problemi and not forza:
         raise ValueError(
             "Impaginazione fuori dai margini:\n" + "\n".join(analisi.messaggi)
         )
@@ -311,15 +320,18 @@ def prepara_raccolta(
     formato_pagina: str = "A4",
     tipo_impaginazione: str = "normale",
     font_family: str | None = None,
+    solleva_su_problemi: bool = True,
 ) -> RaccoltaPreparata:
     """Genera gli esercizi, verifica i margini e prepara l'anteprima HTML.
 
-    Solleva ``ValueError`` con l'elenco dei problemi quando la raccolta non
-    rientra nei margini della pagina, così la UI può mostrarli all'utente.
+    Con ``solleva_su_problemi`` (default) solleva ``ValueError`` con l'elenco
+    dei problemi quando la raccolta non rientra nei margini. La finestra di
+    anteprima passa ``False``: mostra comunque l'HTML, perché l'auto-fit vi
+    applica la riduzione del font.
     """
     esercizi = genera_esercizi_da_selezioni(selezioni)
     analisi = analizza_impaginazione(esercizi, font_size, formato_pagina)
-    if analisi.ha_problemi:
+    if analisi.ha_problemi and solleva_su_problemi:
         raise ValueError(
             "Impaginazione fuori dai margini:\n" + "\n".join(analisi.messaggi)
         )
@@ -345,6 +357,7 @@ def genera_raccolta_pdf(
     cartella_output: Path,
     nome_file: str = NOME_FILE_PDF,
     browser_exe: str | None = None,
+    forza: bool = False,
 ) -> Path:
     """Ciclo storico della raccolta: stampa il PDF degli esercizi già preparati."""
     return genera_pdf_raccolta(
@@ -357,4 +370,5 @@ def genera_raccolta_pdf(
         raccolta.analisi,
         raccolta.tipo_impaginazione,
         raccolta.font_family,
+        forza,
     )
