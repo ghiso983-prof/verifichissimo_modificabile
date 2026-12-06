@@ -533,6 +533,7 @@ def tipo_configurazione_raccolta(
         font_size=font_size,
         formato_pagina=formato_pagina,
         font_family=font_family,
+        spaziatura_minima=int(spaziatura_minima or 80),
     )
 
 

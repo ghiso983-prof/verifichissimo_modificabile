@@ -237,22 +237,31 @@ def esporta(
     )
 
 
-def _fissa_spaziatura_minima(html: str, spaziatura_minima: int) -> str:
+def _fissa_spaziatura_minima(
+    html: str, spaziatura_minima: int | None
+) -> str:
     """Assicura che la spaziatura minima tra verifiche sia rispettata nel CSS.
 
     Sostituisce margin-bottom:12px con margin-bottom:{spaziatura_minima}px
     nelle regole .es-riga-testo ed .esercizio-anteprima, così la distanza
-    non può mai scendere sotto il valore selezionato dall'utente.
+    non può mai scendere sotto il valore selezionato dall'utente. Con un
+    valore assente o non valido l'HTML resta invariato.
     """
+    try:
+        valore = int(spaziatura_minima)
+    except (TypeError, ValueError):
+        return html
+    if valore <= 0:
+        return html
     nuovo = html.replace(
         "margin-bottom:12px",
-        f"margin-bottom:{spaziatura_minima}px",
+        f"margin-bottom:{valore}px",
     )
     # Gestisce anche il caso con eventuali spazi bianchi
     if nuovo == html:
         nuovo = html.replace(
             "margin-bottom: 12px",
-            f"margin-bottom: {spaziatura_minima}px",
+            f"margin-bottom: {valore}px",
         )
     return nuovo
 
@@ -393,6 +402,7 @@ class GenerateTab(QWidget):
                 font_family=cfg.font_family,
                 formato_pagina=cfg.formato_pagina,
                 verifiche_per_pagina=analisi.verifiche_per_pagina,
+                spaziatura_minima=self.spaziatura_minima.value(),
             )
         except Exception as exc:  # l'anteprima non deve bloccare la finestra
             return genera_anteprima_messaggio(
@@ -776,6 +786,7 @@ class GenerateTab(QWidget):
             formato_pagina=self.format.currentText(),
             font_family=self.font_family.currentText(),
             mescola_esercizi=self.shuffle.isChecked(),
+            spaziatura_minima=self.spaziatura_minima.value(),
         )
 
     def assegnazioni(self) -> list[AssegnazioneVerifica]:
@@ -911,7 +922,6 @@ class GenerateTab(QWidget):
                 cfg,
                 self.ultime_assegnazioni,
                 self.dialogo_anteprima.tipo_impaginazione(),
-                self.spaziatura_minima.value(),
             )
             return True
         except Exception as exc:
@@ -1062,6 +1072,7 @@ class LevelsTab(QWidget):
                 font_family=cfg.font_family,
                 formato_pagina=cfg.formato_pagina,
                 verifiche_per_pagina=analisi.verifiche_per_pagina,
+                spaziatura_minima=self.spaziatura_minima.value(),
             )
             # Assicuriamo che la spaziatura minima sia rispettata nel CSS
             return self._fissa_spaziatura_minima(html, self.spaziatura_minima.value())
@@ -1312,6 +1323,7 @@ class LevelsTab(QWidget):
             formato_pagina=self.format.currentText(),
             font_family=self.font_family.currentText(),
             mescola_esercizi=self.shuffle.isChecked(),
+            spaziatura_minima=self.spaziatura_minima.value(),
         )
 
     def compositore(self) -> CompositoreVerifiche:
@@ -1419,7 +1431,6 @@ class LevelsTab(QWidget):
                 cfg,
                 self.ultime_assegnazioni,
                 self.dialogo_anteprima.tipo_impaginazione(),
-                self.spaziatura_minima.value(),
             )
             return True
         except ValueError as exc:

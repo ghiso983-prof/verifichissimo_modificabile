@@ -383,6 +383,7 @@ def genera_anteprima_verifiche_modale(
     formato_pagina: str = "A4",
     verifiche_per_pagina: int | None = None,
     nome_verifica: str = "verifica",
+    spaziatura_minima: int | None = None,
 ) -> str:
     """Anteprima integrale delle verifiche, con la stessa pipeline del PDF.
 
@@ -424,6 +425,8 @@ def genera_anteprima_verifiche_modale(
         formato_pagina=formato_pagina,
         font_family=font_family,
     )
+    if spaziatura_minima is not None:
+        configurazione.spaziatura_minima = max(0, int(spaziatura_minima))
     if verifiche_per_pagina:
         configurazione.versioni_per_pagina = max(1, int(verifiche_per_pagina))
 

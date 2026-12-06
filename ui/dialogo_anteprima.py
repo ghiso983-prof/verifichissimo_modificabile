@@ -291,10 +291,11 @@ class DialogoAnteprima(QDialog):
         self.radio_normale = QRadioButton(
             ETICHETTE_IMPAGINAZIONE["normale"], gruppo
         )
-        self.radio_centrada = QRadioButton(
+        self.radio_centrata = QRadioButton(
             ETICHETTE_IMPAGINAZIONE["centrata"], gruppo
         )
-        self.radio_centrada.setObjectName("radio_centrada")
+        self.radio_centrata.setObjectName("radio_centrata")
+        self.radio_centrata.setObjectName("radio_centrata")
         self.radio_ottimizzata = QRadioButton(
             ETICHETTE_IMPAGINAZIONE["ottimizzata"], gruppo
         )
@@ -371,18 +372,18 @@ class DialogoAnteprima(QDialog):
         if self.names.modalita() == "classe":
             alunni = self.names.alunni()
             self.versions.setValue(len(alunni))
-            self.simplificate.setValue(
+            self.semplificate.setValue(
                 conta_alunni_facilitati(alunni, self.services)
             )
             self.versions.setEnabled(False)
-            self.simplificate.setEnabled(False)
+            self.semplificate.setEnabled(False)
             self.conteggio_classe.setText(
                 f"Automatico dalla classe: {len(alunni)} alunni, "
-                f"{self.simplificate.value()} verifiche semplificate"
+                f"{self.semplificate.value()} verifiche semplificate"
             )
         else:
             self.versions.setEnabled(True)
-            self.simplificate.setEnabled(True)
+            self.semplificate.setEnabled(True)
             self.conteggio_classe.setText("Inserimento manuale")
 
     def tipo_impaginazione(self) -> str:

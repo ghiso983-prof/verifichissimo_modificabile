@@ -427,6 +427,13 @@ def _costruisci_html_unico_pdf(
     }
     formato_css = formati_css.get(formato, "A4 portrait")
 
+    # Spaziatura minima scelta dall'utente (default 80px): vale sia per
+    # l'anteprima sia per la stampa, perché entrambe usano questo HTML.
+    spaziatura_minima = max(
+        0, int(getattr(cfg, "spaziatura_minima", 80) or 0)
+    )
+    altezza_utile = altezza_utile_pagina(formato)
+
     # Un unico foglio di stile condiviso con l'anteprima: le stesse funzioni
     # di core.motore_verifica, più le sole regole @page e di pagina.
     inizio_html = (
@@ -439,6 +446,14 @@ def _costruisci_html_unico_pdf(
             ".pagi{break-after:page;page-break-after:always;}"
             ".pagi:last-child{break-after:auto;page-break-after:auto;}"
             ".scheda-verifica{break-inside:avoid;page-break-inside:avoid;}"
+            # Riempimento del foglio: lo spazio residuo viene distribuito
+            # tra le schede; il margine garantisce il minimo selezionato.
+            ".pagi{display:flex;flex-direction:column;"
+            "justify-content:space-between;"
+            f"min-height:{altezza_utile}px;}}"
+            f".scheda-verifica,.es-riga-testo{{margin-bottom:"
+            f"{spaziatura_minima}px !important;}}"
+            ".scheda-verifica:last-child{margin-bottom:0 !important;}"
             "</style>",
             1,
         )

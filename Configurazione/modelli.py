@@ -229,3 +229,6 @@ class ConfigurazioneGenerazione:
     # Seed opzionale: quando impostato, rende stabile la generazione di una
     # fila senza modificare lo stato globale di random.
     seed: int | None = None
+    # Spaziatura minima (px) tra verifiche ed esercizi: lo spazio residuo
+    # della pagina viene distribuito sopra questo valore, mai sotto.
+    spaziatura_minima: int = 80
