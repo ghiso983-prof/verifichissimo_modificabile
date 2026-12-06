@@ -23,6 +23,21 @@ from Configurazione.modelli import (
 # esercizio, così due alternative della stessa posizione non si sovrascrivono.
 _CACHE_ANTEPRIME: dict[str, DatoEsercizioGenerato] = {}
 
+# Dimensioni fisiche reali dei fogli mostrati a schermo (larghezza, altezza mm).
+FORMATI_PAGINA_MM: dict[str, tuple[float, float]] = {
+    "A4": (210, 297),
+    "A3": (297, 420),
+    "LETTER": (216, 279),
+    "LEGAL": (216, 356),
+}
+
+
+def dimensioni_foglio_mm(formato: str | None) -> tuple[float, float]:
+    """Restituisce (larghezza, altezza) in millimetri del formato richiesto."""
+    return FORMATI_PAGINA_MM.get(
+        str(formato or "A4").strip().upper(), FORMATI_PAGINA_MM["A4"]
+    )
+
 
 # Entità MathML usate dalle librerie ma non riconosciute come entità HTML5
 # dal motore web di Qt. La conversione avviene solo nell'HTML dell'anteprima:
@@ -435,18 +450,22 @@ def genera_anteprima_verifiche_modale(
         preparate, nome_verifica, configurazione
     )
 
-    # Solo per lo schermo: i .pagi diventano fogli A4 bianchi su grigio.
-    larghezza_px, altezza_px = dimensioni_pagina(formato_pagina)
-    larghezza_mm = round(larghezza_px * 25.4 / 96, 1)
-    altezza_mm = round(altezza_px * 25.4 / 96, 1)
+    # Solo per lo schermo: ogni .pagi diventa un foglio bianco con le
+    # dimensioni fisiche reali del formato scelto, su sfondo grigio chiaro.
+    _, altezza_px = dimensioni_pagina(formato_pagina)
+    larghezza_mm, altezza_mm = dimensioni_foglio_mm(formato_pagina)
     stile_foglio = (
         "<style id='anteprima-foglio'>"
-        "body{background-color:#e5e7eb !important;margin:0;padding:20px 0;"
+        "@media screen{"
+        "body{background-color:#e2e8f0 !important;margin:0;padding:20px 0;"
         "display:flex;flex-direction:column;align-items:center;}"
-        f".pagi.foglio-a4{{background:#ffffff !important;width:{larghezza_mm}mm;"
-        f"min-height:{altezza_mm}mm;padding:15mm !important;"
-        "margin:0 0 25px !important;box-shadow:0 4px 15px rgba(0,0,0,0.18);"
-        "border-radius:2px;box-sizing:border-box;position:relative;}"
+        f".pagi.foglio-a4{{background:#ffffff !important;"
+        f"width:{larghezza_mm:g}mm;height:{altezza_mm:g}mm;"
+        "padding:15mm !important;box-sizing:border-box;"
+        "margin:20px auto !important;"
+        "box-shadow:0 4px 12px rgba(0,0,0,0.18);overflow:hidden;"
+        "border-radius:2px;position:relative;}"
+        "}"
         ".quesito-row{display:flex !important;"
         "justify-content:space-between !important;"
         "align-items:baseline !important;width:100% !important;"

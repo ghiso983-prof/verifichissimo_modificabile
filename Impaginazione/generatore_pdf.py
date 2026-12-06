@@ -29,6 +29,24 @@ from core.motore_verifica import coppia_tipografica
 from core.paths import TEMP_DIR
 
 
+# Unica mappatura formato -> valore CSS di @page size. I nomi arrivano dalla
+# sidebar della finestra modale (A4, A3, Letter, Legal) e vengono normalizzati
+# in maiuscolo prima della ricerca.
+_FORMATI_CSS = {
+    "A4": "A4 portrait",
+    "A3": "A3 portrait",
+    "LETTER": "Letter portrait",
+    "LEGAL": "Legal portrait",
+}
+
+
+def _formato_css(formato: str | None) -> str:
+    """Restituisce il valore di ``@page size`` per il formato richiesto."""
+    return _FORMATI_CSS.get(
+        str(formato or "A4").strip().upper(), _FORMATI_CSS["A4"]
+    )
+
+
 def _trova_eseguibile_browser() -> str | None:
     """Cerca un browser per la stampa PDF in modo portabile."""
     for nome in ("msedge", "chrome", "msedge.exe", "chrome.exe"):
@@ -48,7 +66,7 @@ def _trova_eseguibile_browser() -> str | None:
 
 
 def _costruisci_html_per_pdf(verifica: VerificaGenerata, nome_verifica: str, cfg: ConfigurazioneGenerazione) -> str:
-    """Costruisce il codice HTML ottimizzato per la stampa tipografica A4 su PDF."""
+    """Costruisce il codice HTML ottimizzato per la stampa tipografica su PDF."""
     # Dimensione del font decisa esclusivamente dall'utente: nessun auto-fit.
     font_px = max(
         8, int(getattr(cfg, "font_size", FONT_SIZE_BASE) or FONT_SIZE_BASE)
@@ -56,6 +74,7 @@ def _costruisci_html_per_pdf(verifica: VerificaGenerata, nome_verifica: str, cfg
     font_testo, font_matematica = coppia_tipografica(
         getattr(cfg, "font_family", "Segoe UI")
     )
+    formato_css = _formato_css(getattr(cfg, "formato_pagina", "A4"))
 
     etichetta = str(getattr(verifica, "etichetta_studente", "") or "").strip()
     testata = html.escape(etichetta) if etichetta else html.escape(
@@ -71,8 +90,8 @@ def _costruisci_html_per_pdf(verifica: VerificaGenerata, nome_verifica: str, cfg
         f"<title>{html.escape(nome_verifica)} - {testata}</title>",
         "<style>",
         "  @page {",
-        "    size: A4 portrait;",
-        "    margin: 15mm 15mm 15mm 15mm;",
+        f"    size: {formato_css};",
+        "    margin: 15mm;",
         "  }",
         "  body {",
         f"    font-family: {font_testo};",
@@ -183,18 +202,6 @@ class AnalisiImpaginazione:
 FONT_SIZE_BASE = 16
 
 
-def _font_size_per_occupazione(
-    rapporto: float, dimensione_base: int = FONT_SIZE_BASE
-) -> int:
-    """Restituisce sempre la dimensione scelta dall'utente.
-
-    Nessun auto-fit: il font non viene mai ridotto in base all'occupazione.
-    Se il contenuto è troppo alto, le verifiche scorrono sulla pagina
-    successiva mantenendo la dimensione impostata nella sidebar.
-    """
-    return max(8, int(dimensione_base or FONT_SIZE_BASE))
-
-
 def analizza_spazio(
     verifiche: list[VerificaGenerata],
     configurazione: ConfigurazioneGenerazione,
@@ -244,11 +251,11 @@ def analizza_spazio(
             or FONT_SIZE_BASE
         ),
     )
-    altezze_base = stima_altezze(font_base)
-    massima_base = max(altezze_base, default=0.0)
+    # Font 100% deterministico: è sempre quello scelto dall'utente.
+    font_size = font_base
+    altezze = stima_altezze(font_size)
+    massima_base = max(altezze, default=0.0)
     rapporto = massima_base / utilizzabile if utilizzabile else 0.0
-    font_size = _font_size_per_occupazione(rapporto, font_base)
-    altezze = altezze_base if font_size == font_base else stima_altezze(font_size)
 
     massima = max(altezze, default=utilizzabile)
     per_pagina = max(1, int(utilizzabile // massima)) if massima > 0 else 1
@@ -413,13 +420,8 @@ def _costruisci_html_unico_pdf(
     # Dimensione decisa dall'utente nella UI (nessun valore cablato).
     font_size = max(8, int(getattr(cfg, "font_size", FONT_SIZE_BASE) or FONT_SIZE_BASE))
     formato = str(getattr(cfg, "formato_pagina", "A4")).upper()
-    formati_css = {
-        "A4": "A4 portrait",
-        "A3": "A3 portrait",
-        "LETTER": "Letter portrait",
-        "LEGAL": "Legal portrait",
-    }
-    formato_css = formati_css.get(formato, "A4 portrait")
+    # Unica mappatura condivisa: A4, A3, Letter, Legal.
+    formato_css = _formato_css(formato)
 
     # Spaziatura minima scelta dall'utente (default 80px): vale sia per
     # l'anteprima sia per la stampa, perché entrambe usano questo HTML.
