@@ -583,7 +583,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
   Esegue un passo di svolgimento gerarchico bottom-up.
   
   Cerca la sotto-espressione più profonda dell'albero (gruppi e prodotti
-  annidati a qualsiasi livello) e la riduce di un solo passo: un prodotto con
+  annidati a qualsiasi profondità) e la riduce di un solo passo: un prodotto con
   più fattori viene moltiplicato progressivamente, conservando i fattori
   restanti, invece di essere collassato in un colpo solo. Il valore ottenuto
   sostituisce il fattore originario nella riga genitore. Quando non restano
@@ -606,7 +606,8 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
   Restituisce il solutore registrato per la modalità richiesta.
   
   Parametri:
-      modalita: str - Una tra ``passo``, ``livelli`` o ``gerarchico_ast``.
+      modalita: str - Una tra ``passo``, ``livelli`` (PRIORITÀ ALGEBRICA)
+          o ``gerarchico_ast`` (PROFONDITÀ AST).
   
   Restituisce:
       Callable - Funzione ``list[dict] -> list[dict]`` registrata.

@@ -152,3 +152,40 @@ Il flusso end-to-end per la composizione, il salvataggio e la generazione casual
 4. **Generazione Ricorsiva Esatta (`metodi/generazione.py::genera_espressione_da_struttura`)**:
    - Costruisce il vettore AST rispettando ricorsivamente ogni sottonodo, i prodotti e i fattori espansi definiti in `struttura_ast`, mantenendo invariate le posizioni dei sottonodi strutturati e garantendo l'uguaglianza esatta (`Fraction`) tra la somma generata e l'obiettivo.
    - Le interfacce storiche (`genera_espressione`, `genera_annidata`, `crea_esercizio`, `genera_livello_da_obiettivo`) restano invariate per compatibilità con le librerie precedenti.
+
+---
+
+## 8. STRUTTURA GUI DI `StudioEspressioniWidget` / `PannelloLibrerieVlibWidget` (AGGIORNAMENTO 2026-12-06)
+
+### A. Layout orizzontale compatto
+`PannelloLibrerieVlibWidget._costruisci_gui()` organizza il pannello in **3 righe di parametri** (`QHBoxLayout`) + **2 righe di pulsanti d'azione**:
+
+1. **Riga parametri 1** - metadati esercizio: `edit_nome_es` (Nome esercizio), `edit_desc_es` (Descrizione esercizio), `combo_difficolta_es` (Difficoltà).
+2. **Riga parametri 2** - destinazione: `combo_azione` (Nuova libreria / Aggiungi a libreria esistente / Sovrascrivi intera libreria), `combo_lib_esistente` (Libreria esistente).
+3. **Riga parametri 3** - nuova libreria e bersaglio: `edit_nuova_lib_id` (ID nuova libreria), `edit_nuova_lib_nome` (Nome nuova libreria), `edit_es_target` (Esercizio target).
+4. **Riga azioni 1** - memoria: «Metti esercizio in memoria» (`btn_aggiungi_memoria`), «Rimuovi selezionato» (`btn_rimuovi_memoria`).
+5. **Riga azioni 2** - salvataggio: «Salva Nuova Libreria» (`btn_salva_nuova`), «Aggiungi a Libreria» (`btn_aggiungi_esistente`), «Sovrascrivi Libreria» (`btn_sovrascrivi`). Ogni pulsante imposta `combo_azione` e salva subito tramite `_salva_azione(indice)`.
+
+### B. Controlli rimossi e deprecati
+Rimossi dal pannello Librerie & Salvataggio perché ridondanti o sostituiti:
+
+| Controllo rimosso | Sostituzione / stato attuale |
+| :--- | :--- |
+| `spin_termini`, `spin_prodotti` | Conteggi derivati dalla struttura reale della lavagna (`struttura_ast`, `_conta_termini_nodo()`, `_conta_prodotti_nodo()`). |
+| `spin_max_den` | `PannelloLibrerieVlibWidget.MAX_DEN_PREDEFINITO = 40`. |
+| `check_annidata`, `check_mescola` | Forzati a `True` nel salvataggio VLIB. |
+| `btn_sfoglia_lib` | Rimosso: la libreria si sceglie da `combo_lib_esistente`. |
+| `combo_modalita_sol` | Rimosso dal pannello: la modalità arriva dal pannello Soluzioni. Resta solo come property di compatibilità `PannelloLibrerieVlibWidget.combo_modalita_sol`, che inoltra a `PannelloSoluzioniWidget.combo_algoritmo`; `_combo_modalita_compat` è nascosto. |
+
+Nota: `spin_termini`, `spin_prodotti` e `spin_max_den` sopravvivono esclusivamente in `DialogoOpzioniTermine` per la singola espansione di un termine, non nel pannello Librerie.
+
+### C. Abilitazione dinamica dei campi
+`_aggiorna_stato_controlli()` abilita/disabilita i campi in base a `combo_azione`:
+
+| Destinazione | ID Nuova Lib | Nome Nuova Lib | Libreria esistente | Esercizio Target |
+| :--- | :---: | :---: | :---: | :---: |
+| Nuova libreria | ON | ON | OFF | OFF |
+| Aggiungi a libreria esistente | OFF | OFF | ON | OFF |
+| Sovrascrivi intera libreria | OFF | OFF | ON | ON |
+
+Quando la destinazione non è «Nuova libreria», `_popola_esercizi_da_libreria()` aggiorna il completamento automatico dei nomi esercizio usato da `edit_es_target`.

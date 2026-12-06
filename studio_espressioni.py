@@ -48,8 +48,11 @@ PannelloLibrerieVlibWidget = _sorgente.PannelloLibrerieVlibWidget
 PannelloSoluzioniWidget = _sorgente.PannelloSoluzioniWidget
 LavagnaAlberoWidget = _sorgente.LavagnaAlberoWidget
 DialogoOpzioniTermine = _sorgente.DialogoOpzioniTermine
+# NodoTermine espone ``profondita`` come PROFONDITÀ AST della lavagna.
 NodoTermine = _sorgente.NodoTermine
 EsercizioRandomVlib = _sorgente.EsercizioRandomVlib
+# Nome storico: genera la struttura a partire dall'obiettivo. Non ha relazione
+# con la DIFFICOLTA del .vlib né con la PRIORITÀ ALGEBRICA.
 genera_livello_da_obiettivo = _sorgente.genera_livello_da_obiettivo
 ricostruisci_espressione_completa = _sorgente.ricostruisci_espressione_completa
 serializza_struttura_ast = _sorgente.serializza_struttura_ast

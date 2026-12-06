@@ -270,10 +270,13 @@ class EsecutoreLibrerieVlb:
         genera = namespace.get("genera")
         if not callable(genera):
             raise ErroreLibreriaVlb("funzione genera(dati) mancante")
-        dati_base = copy.deepcopy(esercizio.dati)
 
         def genera_esercizio():
-            return genera(copy.deepcopy(dati_base))
+            # Ogni chiamata lavora su una copia profonda indipendente: nessun
+            # side-effect può propagarsi tra generazioni consecutive né verso
+            # i dati originali dell'esercizio.
+            dati_isolati = copy.deepcopy(esercizio.dati)
+            return genera(dati_isolati)
 
         genera_esercizio.__name__ = "genera"
         genera_esercizio.__doc__ = esercizio.descrizione

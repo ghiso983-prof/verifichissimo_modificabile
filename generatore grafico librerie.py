@@ -78,11 +78,11 @@ except Exception:
 
 try:
     from metodi.svolgimento import svolgimento_passo_passo as _lib_passo_passo
-    from metodi.svolgimento import svolgimento_stesso_livello as _lib_stesso_livello
+    from metodi.svolgimento import svolgimento_per_priorita as _lib_per_priorita
     from metodi.svolgimento import svolgimento_gerarchico_ast as _lib_gerarchico_ast
 except Exception:
     _lib_passo_passo = None
-    _lib_stesso_livello = None
+    _lib_per_priorita = None
     _lib_gerarchico_ast = None
 
 try:
@@ -303,12 +303,12 @@ def _mostra_espressione_sicura(vettore: list[dict]) -> str:
 
 
 def _esegui_passo_sicuro(
-    vettore: list[dict], *, stesso_livello: bool, gerarchico: bool = False
+    vettore: list[dict], *, per_priorita: bool, gerarchico: bool = False
 ) -> list[dict]:
     if gerarchico:
         fn = _lib_gerarchico_ast
     else:
-        fn = _lib_stesso_livello if stesso_livello else _lib_passo_passo
+        fn = _lib_per_priorita if per_priorita else _lib_passo_passo
     if callable(fn):
         try:
             res = fn([dict(x) for x in vettore])
@@ -317,19 +317,19 @@ def _esegui_passo_sicuro(
         except Exception:
             pass
 
-    # Fallback didattico passo-passo / stesso livello se la libreria non è caricata
+    # Fallback didattico passo-passo / PRIORITÀ ALGEBRICA se la libreria non è caricata
     nuovo: list[dict] = []
     ridotto_una_volta = False
     for el in vettore:
         tipo = el.get("tipo")
-        if tipo == "gruppo" and (not ridotto_una_volta or stesso_livello):
+        if tipo == "gruppo" and (not ridotto_una_volta or per_priorita):
             figli = list(el.get("elementi", []))
             segno_g = int(el.get("segno", 1))
             while len(figli) > 1:
                 a = _valore_da_nodo_o_fraction(figli[0])
                 b = _valore_da_nodo_o_fraction(figli[1])
                 figli = [_nodo_da_fraction(a + b)] + figli[2:]
-                if not stesso_livello:
+                if not per_priorita:
                     break
             if len(figli) == 1:
                 val_g = _valore_da_nodo_o_fraction(figli[0])
@@ -338,7 +338,7 @@ def _esegui_passo_sicuro(
                 nuovo.append(_nodo_da_fraction(val_g))
                 ridotto_una_volta = True
                 continue
-        if tipo == "prodotto" and (not ridotto_una_volta or stesso_livello):
+        if tipo == "prodotto" and (not ridotto_una_volta or per_priorita):
             val_p = _valore_da_nodo_o_fraction(el)
             nuovo.append(_nodo_da_fraction(val_p))
             ridotto_una_volta = True
@@ -720,7 +720,7 @@ class NodoTermine:
 
     @property
     def livello(self) -> int:
-        """Alias di retro-compatibilità per ``profondita``."""
+        """Alias storico deprecato di ``profondita`` (PROFONDITÀ AST)."""
         return self.profondita
 
     @livello.setter
@@ -745,12 +745,16 @@ class NodoTermine:
             return figli_nodi[0]
         return _nodo_gruppo_sicuro(figli_nodi, segno=1)
 
-    def svuota_sottolivelli(self) -> None:
+    def svuota_sottoalberi(self) -> None:
+        """Rimuove ricorsivamente le sotto-righe espanse (PROFONDITÀ AST)."""
         for f in self.espansione:
-            f.svuota_sottolivelli()
+            f.svuota_sottoalberi()
         self.espansione.clear()
         self.indice_colore = -1
         self.sincronizza_antenati()
+
+    # Alias storico deprecato: usare ``svuota_sottoalberi``.
+    svuota_sottolivelli = svuota_sottoalberi
 
     def assicura_fattori(self) -> list["NodoTermine"]:
         """Crea/riusa i nodi cliccabili dei fattori di un prodotto."""
@@ -1007,6 +1011,7 @@ def serializza_struttura_ast(
 class EsercizioRandomVlib:
     nome: str
     descrizione: str
+    # DIFFICOLTA del .vlib; ``livello_vlib`` è il nome storico del campo.
     livello_vlib: str
     tipo_numero: str
     modalita_salvataggio: str
@@ -1017,6 +1022,7 @@ class EsercizioRandomVlib:
     max_den: int = 40
     numero_numeri: int = 4
     numeri_moltiplicati: int = 1
+    # Chiave storica .vlib della PRIORITÀ ALGEBRICA.
     modalita_soluzione: str = "livelli"
     dati_extra: dict[str, Any] = field(default_factory=dict)
     struttura_ast: dict[str, Any] | None = None
@@ -1241,8 +1247,11 @@ class _PillolaNumeroItem(QGraphicsPathItem):
 # ---------------------------------------------------------------------------
 class LavagnaAlberoWidget(QWidget):
     termine_cliccato = Signal(object)
-    elimina_livello_richiesto = Signal(object)
-    refresh_livello_richiesto = Signal(object)
+    elimina_sottoalbero_richiesto = Signal(object)
+    rigenera_sottoalbero_richiesto = Signal(object)
+    # Alias storici deprecati: riguardano la PROFONDITÀ AST, non la DIFFICOLTA.
+    elimina_livello_richiesto = elimina_sottoalbero_richiesto
+    refresh_livello_richiesto = rigenera_sottoalbero_richiesto
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1275,7 +1284,7 @@ class LavagnaAlberoWidget(QWidget):
         *,
         inline: bool = False,
     ) -> list[tuple[str, str, NodoTermine | None]]:
-        """Trasforma un livello in pillole e operatori, senza calcolare i prodotti."""
+        """Trasforma una riga in pillole e operatori, senza calcolare i prodotti."""
         token: list[tuple[str, str, NodoTermine | None]] = []
         for idx, nd in enumerate(nodi):
             if idx > 0:
@@ -1355,20 +1364,20 @@ class LavagnaAlberoWidget(QWidget):
 
         btn_del = QPushButton("✕")
         btn_del.setFixedSize(20, 20)
-        btn_del.setToolTip("Cancella questo livello e tutti i sottolivelli sottostanti")
+        btn_del.setToolTip("Cancella questo nodo e tutti i sottoalberi sottostanti")
         btn_del.setStyleSheet(
             "background:#fdecec; color:#991b1b; border:none; border-radius:5px; font-weight:bold;"
         )
-        btn_del.clicked.connect(lambda _c=False, nd=nodo_controllo: self.elimina_livello_richiesto.emit(nd))
+        btn_del.clicked.connect(lambda _c=False, nd=nodo_controllo: self.elimina_sottoalbero_richiesto.emit(nd))
         lay.addWidget(btn_del)
 
         btn_ref = QPushButton("↻")
         btn_ref.setFixedSize(20, 20)
-        btn_ref.setToolTip("Rigenera i numeri a caso di questo livello e aggiorna i sottolivelli sottostanti")
+        btn_ref.setToolTip("Rigenera i numeri a caso di questo nodo e aggiorna i sottoalberi sottostanti")
         btn_ref.setStyleSheet(
             "background:#e8f0fe; color:#1d4ed8; border:none; border-radius:5px; font-weight:bold;"
         )
-        btn_ref.clicked.connect(lambda _c=False, nd=nodo_controllo: self.refresh_livello_richiesto.emit(nd))
+        btn_ref.clicked.connect(lambda _c=False, nd=nodo_controllo: self.rigenera_sottoalbero_richiesto.emit(nd))
         lay.addWidget(btn_ref)
 
         lbl = QLabel(normalizza_con_cdot(etichetta))
@@ -1443,7 +1452,7 @@ class LavagnaAlberoWidget(QWidget):
                     on_clic=self.termine_cliccato.emit,
                 )
                 pillola.setZValue(2)
-                pillola.setToolTip(f"Valore: {testo} — clicca per selezionare colore e generare livello")
+                pillola.setToolTip(f"Valore: {testo} — clicca per selezionare colore e generare la sotto-espressione")
                 scene.addItem(pillola)
             elif tipo in ("op", "paren") and testo:
                 item = QGraphicsSimpleTextItem(testo)
@@ -1505,7 +1514,7 @@ class LavagnaAlberoWidget(QWidget):
                     _aggiungi_sottoalbero(
                         nodo_ctrl=visibile,
                         nodi_riga=visibile.espansione,
-                        titolo=f"Lv {visibile.profondita + 1}:",
+                        titolo=f"Prof. AST {visibile.profondita + 1}:",
                         profondita=profondita + 1,
                         stile_riquadro=st_figlio,
                     )
@@ -1513,7 +1522,7 @@ class LavagnaAlberoWidget(QWidget):
         _aggiungi_sottoalbero(
             nodo_ctrl=radice,
             nodi_riga=[radice],
-            titolo="Lv 1:",
+            titolo="Prof. AST 1:",
             profondita=0,
             stile_riquadro=None,
         )
@@ -1525,7 +1534,7 @@ class LavagnaAlberoWidget(QWidget):
 class PannelloSoluzioniWidget(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.livelli_vettori: list[list[dict]] = []
+        self.vettori_passaggi: list[list[dict]] = []
         self.risultato_finale: Fraction = Fraction(0)
 
         layout = QVBoxLayout(self)
@@ -1542,9 +1551,9 @@ class PannelloSoluzioniWidget(QWidget):
         barra_alg = QHBoxLayout()
         self.combo_algoritmo = QComboBox()
         self.combo_algoritmo.addItems([
-            "Stesso livello (svolgimento_stesso_livello)",
+            "PRIORITÀ ALGEBRICA (svolgimento_per_priorita)",
             "Passo singolo (svolgimento_passo_passo)",
-            "Gerarchico AST (svolgimento_gerarchico_ast)",
+            "PROFONDITÀ AST (svolgimento_gerarchico_ast)",
         ])
         self.btn_piu = QPushButton("+ Aggiungi passaggio")
         self.btn_piu.clicked.connect(self._aggiungi_passaggio)
@@ -1587,7 +1596,17 @@ class PannelloSoluzioniWidget(QWidget):
         lay_res.addWidget(self.vista_risultato)
         layout.addWidget(box_res)
 
+    # "livelli" è la chiave storica .vlib della PRIORITÀ ALGEBRICA.
     MODALITA_ALGORITMI = ("livelli", "passo", "gerarchico_ast")
+
+    @property
+    def livelli_vettori(self) -> list[list[dict]]:
+        """Alias storico deprecato di ``vettori_passaggi``."""
+        return self.vettori_passaggi
+
+    @livelli_vettori.setter
+    def livelli_vettori(self, valore: list[list[dict]]) -> None:
+        self.vettori_passaggi = valore
 
     def modalita_attiva(self) -> str:
         """Restituisce la modalità di svolgimento selezionata nel pannello."""
@@ -1618,15 +1637,15 @@ class PannelloSoluzioniWidget(QWidget):
         return False
 
     def carica_espressione(self, vettore: list[dict]) -> None:
-        self.livelli_vettori = [vettore] if vettore else []
+        self.vettori_passaggi = [vettore] if vettore else []
         self.risultato_finale = _calcola_totale_sicuro(vettore) if vettore else Fraction(0)
         self.vista_espressione.imposta_contenuto(_mostra_espressione_sicura(vettore) if vettore else "")
         self.vista_risultato.imposta_contenuto("")
         self._ricostruisci_vista_passaggi()
 
     def _azzera_passaggi(self) -> None:
-        if self.livelli_vettori:
-            self.livelli_vettori = [self.livelli_vettori[0]]
+        if self.vettori_passaggi:
+            self.vettori_passaggi = [self.vettori_passaggi[0]]
             self.vista_risultato.imposta_contenuto("")
             self._ricostruisci_vista_passaggi()
 
@@ -1636,7 +1655,7 @@ class PannelloSoluzioniWidget(QWidget):
             if item.widget():
                 item.widget().deleteLater()
 
-        for idx, vec in enumerate(self.livelli_vettori):
+        for idx, vec in enumerate(self.vettori_passaggi):
             riga_w = QWidget()
             riga_w.setStyleSheet("background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px;")
             lay = QHBoxLayout(riga_w)
@@ -1654,15 +1673,15 @@ class PannelloSoluzioniWidget(QWidget):
 
             self._lay_passaggi.insertWidget(self._lay_passaggi.count() - 1, riga_w)
 
-        if self.livelli_vettori and self._e_ridotto_finale(self.livelli_vettori[-1]):
+        if self.vettori_passaggi and self._e_ridotto_finale(self.vettori_passaggi[-1]):
             self.vista_risultato.imposta_contenuto(
                 _mat_sicuro(_riga_sicura(_mn_sicuro(self.risultato_finale)))
             )
 
     def _aggiungi_passaggio(self) -> None:
-        if not self.livelli_vettori:
+        if not self.vettori_passaggi:
             return
-        corrente = self.livelli_vettori[-1]
+        corrente = self.vettori_passaggi[-1]
         if self._e_ridotto_finale(corrente):
             self.vista_risultato.imposta_contenuto(
                 _mat_sicuro(_riga_sicura(_mn_sicuro(self.risultato_finale)))
@@ -1672,31 +1691,31 @@ class PannelloSoluzioniWidget(QWidget):
         indice_algoritmo = self.combo_algoritmo.currentIndex()
         nuovo = _esegui_passo_sicuro(
             corrente,
-            stesso_livello=indice_algoritmo == 0,
+            per_priorita=indice_algoritmo == 0,
             gerarchico=indice_algoritmo == 2,
         )
         if not nuovo or nuovo == corrente:
             nuovo = [_nodo_da_fraction(self.risultato_finale)]
-        self.livelli_vettori.append(nuovo)
+        self.vettori_passaggi.append(nuovo)
         self._ricostruisci_vista_passaggi()
 
     def _svolgi_tutto(self) -> None:
-        if not self.livelli_vettori:
+        if not self.vettori_passaggi:
             return
         indice_algoritmo = self.combo_algoritmo.currentIndex()
         for _ in range(80):
-            if self._e_ridotto_finale(self.livelli_vettori[-1]):
+            if self._e_ridotto_finale(self.vettori_passaggi[-1]):
                 break
-            corrente = self.livelli_vettori[-1]
+            corrente = self.vettori_passaggi[-1]
             nuovo = _esegui_passo_sicuro(
                 corrente,
-                stesso_livello=indice_algoritmo == 0,
+                per_priorita=indice_algoritmo == 0,
                 gerarchico=indice_algoritmo == 2,
             )
             if not nuovo or nuovo == corrente:
-                self.livelli_vettori.append([_nodo_da_fraction(self.risultato_finale)])
+                self.vettori_passaggi.append([_nodo_da_fraction(self.risultato_finale)])
                 break
-            self.livelli_vettori.append(nuovo)
+            self.vettori_passaggi.append(nuovo)
         self._ricostruisci_vista_passaggi()
 
 
@@ -1740,6 +1759,8 @@ def _conta_prodotti_nodo(nd: NodoTermine | None) -> int:
 # Dichiarazioni METODI ESTERNI richieste dal codice generato per gli esercizi.
 # Vengono integrate nell'intestazione della libreria di destinazione quando
 # si aggiunge un esercizio a un file .vlib esistente.
+# ``svolgimento_stesso_livello`` è l'alias storico della PRIORITÀ ALGEBRICA:
+# resta dichiarato per le .vlib esistenti, non per codice nuovo.
 DICHIARAZIONI_METODI_ESERCIZIO = (
     "METODO genera_espressione DA metodi.generazione\n",
     "METODO genera_espressione_da_struttura DA metodi.generazione\n",
@@ -1791,6 +1812,11 @@ class PannelloLibrerieVlibWidget(QWidget):
         self._pannello_soluzioni = pannello
 
     @property
+    def combo_livello_es(self) -> QComboBox:
+        """Alias storico deprecato di ``combo_difficolta_es``."""
+        return self.combo_difficolta_es
+
+    @property
     def combo_modalita_sol(self) -> QComboBox:
         """Alias di compatibilità: la modalità vive nel pannello Soluzioni."""
         if self._pannello_soluzioni is not None:
@@ -1817,7 +1843,7 @@ class PannelloLibrerieVlibWidget(QWidget):
         self.edit_nome_es.setPlaceholderText("Nome esercizio")
         self.edit_desc_es = QLineEdit()
         self.edit_desc_es.setPlaceholderText("Descrizione esercizio")
-        self.combo_livello_es = QComboBox()
+        self.combo_difficolta_es = QComboBox()
         for etichetta, valore in (
             ("Base", "livellobase"),
             ("1", "livello1"),
@@ -1828,7 +1854,7 @@ class PannelloLibrerieVlibWidget(QWidget):
             ("6", "livello6"),
             ("7", "livello7"),
         ):
-            self.combo_livello_es.addItem(etichetta, valore)
+            self.combo_difficolta_es.addItem(etichetta, valore)
         # Compatibilità: vecchio combo modalità, non più mostrato nel pannello.
         # La modalità attiva viene ereditata dal pannello Soluzioni quando collegato.
         self._combo_modalita_compat = QComboBox(self)
@@ -1837,8 +1863,8 @@ class PannelloLibrerieVlibWidget(QWidget):
         self._combo_modalita_compat.hide()
         riga_1.addWidget(self.edit_nome_es, 2)
         riga_1.addWidget(self.edit_desc_es, 3)
-        riga_1.addWidget(QLabel("Livello:"))
-        riga_1.addWidget(self.combo_livello_es)
+        riga_1.addWidget(QLabel("Difficoltà:"))
+        riga_1.addWidget(self.combo_difficolta_es)
         righe_es.addLayout(riga_1)
 
         # Riga 2 - destinazione della libreria.
@@ -1972,7 +1998,7 @@ class PannelloLibrerieVlibWidget(QWidget):
     def _aggiungi_in_memoria_impl(self) -> None:
         nome = self.edit_nome_es.text().strip()
         desc = self.edit_desc_es.text().strip()
-        livello = self.combo_livello_es.currentData() or "livellobase"
+        difficolta = self.combo_difficolta_es.currentData() or "livellobase"
         if not nome or not desc:
             QMessageBox.warning(self, "Campi obbligatori", "Inserisci Nome e Descrizione.")
             return
@@ -2047,7 +2073,7 @@ class PannelloLibrerieVlibWidget(QWidget):
         item = EsercizioRandomVlib(
             nome=nome,
             descrizione=desc,
-            livello_vlib=livello,
+            livello_vlib=difficolta,
             tipo_numero=self.tipo_corrente,
             modalita_salvataggio=cod_az,
             libreria_target=str(percorso_target),
@@ -2126,7 +2152,7 @@ class PannelloLibrerieVlibWidget(QWidget):
         return (
             f"ESERCIZIO {item.nome}\n"
             f'DESCRIZIONE "{item.descrizione}"\n'
-            f"DIFFICOLTA {item.livello_vlib}\n"
+            f"DIFFICOLTA {item.difficolta_vlib}\n"
             f"DATI\n"
             f'tipo_numero = "{item.tipo_numero}"\n'
             f'modalita = "{item.modalita_soluzione}"\n'
@@ -2352,7 +2378,7 @@ class StudioEspressioniWidget(QWidget):
         self.albero_selettori.itemClicked.connect(self._on_albero_clic)
         self.albero_selettori.hide()
 
-        box_avvio = QGroupBox("Livello 1 (random)")
+        box_avvio = QGroupBox("Radice (random)")
         form_avvio = QFormLayout(box_avvio)
         form_avvio.setContentsMargins(6, 3, 6, 3)
         form_avvio.setVerticalSpacing(3)
@@ -2360,8 +2386,8 @@ class StudioEspressioniWidget(QWidget):
         self.combo_tipo_avvio = QComboBox()
         self.combo_tipo_avvio.addItems(["frazioni", "interi"])
 
-        self.btn_genera_risultato = QPushButton("Genera Livello 1 (random)")
-        self.btn_genera_risultato.clicked.connect(self._genera_livello_1_random)
+        self.btn_genera_risultato = QPushButton("Genera radice (random)")
+        self.btn_genera_risultato.clicked.connect(self._genera_radice_random)
 
         self.btn_genera_esercizio = QPushButton("Apri Librerie & Salvataggio")
         self.btn_genera_esercizio.clicked.connect(self._apri_sezione_salvataggio)
@@ -2379,7 +2405,7 @@ class StudioEspressioniWidget(QWidget):
         lay_dx.setContentsMargins(2, 2, 2, 2)
         lay_dx.setSpacing(3)
 
-        self.lbl_risultato_alto = QLabel("Livello 1 — Risultato: —")
+        self.lbl_risultato_alto = QLabel("Radice — Risultato: —")
         self.lbl_risultato_alto.setStyleSheet(
             "background:#ffffff; color:#111111; border:1px solid #c5c5c5; padding:3px 8px; font-weight:bold;"
         )
@@ -2387,8 +2413,8 @@ class StudioEspressioniWidget(QWidget):
 
         self.lavagna_albero = LavagnaAlberoWidget(self)
         self.lavagna_albero.termine_cliccato.connect(self._clic_su_termine)
-        self.lavagna_albero.elimina_livello_richiesto.connect(self._elimina_livello_e_sotto)
-        self.lavagna_albero.refresh_livello_richiesto.connect(self._refresh_livello_e_sotto)
+        self.lavagna_albero.elimina_sottoalbero_richiesto.connect(self._elimina_sottoalbero)
+        self.lavagna_albero.rigenera_sottoalbero_richiesto.connect(self._rigenera_sottoalbero)
         lay_dx.addWidget(self.lavagna_albero, stretch=3)
 
         box_gen = QGroupBox("Espressione generale completa (come su HTML esercizio)")
@@ -2401,7 +2427,7 @@ class StudioEspressioniWidget(QWidget):
         splitter.addWidget(dx_widget)
         splitter.setSizes([240, 900])
 
-        tabs.addTab(tab_lavagna, "Lavagna a livelli")
+        tabs.addTab(tab_lavagna, "Lavagna AST")
 
         self.pannello_soluzioni = PannelloSoluzioniWidget()
         tabs.addTab(self.pannello_soluzioni, "Soluzioni")
@@ -2444,7 +2470,7 @@ class StudioEspressioniWidget(QWidget):
         elif "frazioni" in testo:
             self.combo_tipo_avvio.setCurrentText("frazioni")
 
-    def _genera_livello_1_random(self) -> None:
+    def _genera_radice_random(self) -> None:
         try:
             tipo = self.combo_tipo_avvio.currentText()
             self.tipo_numero_corrente = tipo
@@ -2462,7 +2488,7 @@ class StudioEspressioniWidget(QWidget):
             )
             self._ridisegna_lavagna()
         except Exception as exc:
-            QMessageBox.critical(self, "Errore generazione Livello 1", f"{exc}\n\n{traceback.format_exc()}")
+            QMessageBox.critical(self, "Errore generazione radice", f"{exc}\n\n{traceback.format_exc()}")
 
     def _clic_su_termine(self, nodo: NodoTermine) -> None:
         try:
@@ -2499,17 +2525,17 @@ class StudioEspressioniWidget(QWidget):
         except Exception as exc:
             QMessageBox.critical(self, "Errore espansione", f"{exc}\n\n{traceback.format_exc()}")
 
-    def _elimina_livello_e_sotto(self, nodo: NodoTermine) -> None:
+    def _elimina_sottoalbero(self, nodo: NodoTermine) -> None:
         if self.radice is None:
             return
         if nodo is self.radice:
-            self.radice.svuota_sottolivelli()
+            self.radice.svuota_sottoalberi()
             self.radice = None
         else:
-            nodo.svuota_sottolivelli()
+            nodo.svuota_sottoalberi()
         self._ridisegna_lavagna()
 
-    def _refresh_livello_e_sotto(self, nodo: NodoTermine) -> None:
+    def _rigenera_sottoalbero(self, nodo: NodoTermine) -> None:
         try:
             if self.radice is None:
                 return
@@ -2523,15 +2549,20 @@ class StudioEspressioniWidget(QWidget):
         except Exception as exc:
             QMessageBox.critical(self, "Errore refresh", f"{exc}\n\n{traceback.format_exc()}")
 
+    # Alias storici deprecati: riguardano la PROFONDITÀ AST, non la DIFFICOLTA.
+    _genera_livello_1_random = _genera_radice_random
+    _elimina_livello_e_sotto = _elimina_sottoalbero
+    _refresh_livello_e_sotto = _rigenera_sottoalbero
+
     def _ridisegna_lavagna(self) -> None:
         self.pannello_librerie.set_studio_radice(self.radice)
         if not self.radice:
-            self.lbl_risultato_alto.setText("Livello 1 — Risultato: —")
+            self.lbl_risultato_alto.setText("Radice — Risultato: —")
             self.lavagna_albero.disegna_albero(None)
             self.vista_espressione_generale.imposta_contenuto("")
             return
 
-        self.lbl_risultato_alto.setText(f"Livello 1 — Risultato: {self.radice.valore}")
+        self.lbl_risultato_alto.setText(f"Radice — Risultato: {self.radice.valore}")
         self.lavagna_albero.disegna_albero(self.radice)
 
         esp_completa = ricostruisci_espressione_completa(self.radice)

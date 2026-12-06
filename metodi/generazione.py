@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import random
 from fractions import Fraction
@@ -1304,6 +1305,11 @@ def genera_espressione_da_struttura(
         raise ValueError("Il tipo di numero deve essere 'interi' o 'frazioni'.")
     if isinstance(max_den, bool) or not isinstance(max_den, int) or max_den <= 1:
         raise ValueError("max_den deve essere un intero maggiore di 1.")
+
+    # Lo schema AST è trattato come di sola lettura: la generazione lavora su
+    # una copia locale profonda. Coefficienti e frazioni casuali sono sempre
+    # nuovi oggetti ``Fraction`` (immutabili), mai modifiche ai nodi originali.
+    struttura = copy.deepcopy(struttura)
 
     parametri_radice = _parametri_struttura(struttura, max_den)
     max_den_eff = max(2, parametri_radice["max_den"], max_den)

@@ -23,7 +23,7 @@ LIBRERIA <id_libreria>
 
   ESERCIZIO <Nome Esercizio 1>
     DESCRIZIONE "<Descrizione del singolo esercizio>"
-    DIFFICOLTA <livellobase | livellointermedio | livelloavanzato | Base | 1 | 2>
+    DIFFICOLTA <livellobase | livello1 | livello2 | ... | livello7>
     DATI
       parametro_1 = valore_1
       parametro_2 = "stringa"
@@ -65,13 +65,27 @@ Consente di importare funzioni dai motori matematici interni (`metodi.py`, `moto
   FINE METODI ESTERNI
   ```
 * **REGOLE DI SICUREZZA**: È vietato importare moduli di sistema non autorizzati (`os`, `sys`, `subprocess`). Il parser `EsecutoreLibrerieVlb` esegue il codice in un ambiente sandbox sicuro.
+* **UNIFICAZIONE IN APPEND**: quando si aggiunge un esercizio a una libreria esistente, le dichiarazioni richieste dal nuovo codice (`DICHIARAZIONI_METODI_ESERCIZIO`) vengono inserite nell'intestazione iniziale **senza duplicati** (vedi §2.5): `_integra_metodi_esterni()` aggiunge solo i `METODO ... DA ...` assenti.
 
 ### 2.3 Blocco ESERCIZIO
 Ogni file `.vlib` può contenere uno o più esercizi parametrici.
 
 * **`ESERCIZIO <Titolo>`**: Nome della variante di esercizio.
 * **`DESCRIZIONE "<stringa>"`**: Istruzioni o dettagli specifici.
-* **`DIFFICOLTA <valore>`**: Grado di difficoltà per la selezione automatica nelle verifiche e nel compositore (`livellobase`, `livello1`, `Base`, `1`, `2`, ecc.). La direttiva storica `LIVELLO <valore>` resta riconosciuta dal parser esclusivamente per retro-compatibilità e non va usata nei nuovi file.
+* **`DIFFICOLTA <valore>` / `LIVELLO <valore>`**: difficoltà didattica dell'esercizio. La forma canonica emessa dal pannello Librerie è `DIFFICOLTA`; il parser (`analizza_testo`) accetta anche l'alias storico `LIVELLO`. I valori ufficiali sono otto:
+
+  | Valore | Etichetta UI |
+  | :--- | :--- |
+  | `livellobase` | Base |
+  | `livello1` | 1 |
+  | `livello2` | 2 |
+  | `livello3` | 3 |
+  | `livello4` | 4 |
+  | `livello5` | 5 |
+  | `livello6` | 6 |
+  | `livello7` | 7 |
+
+  `carica_libreria_vlib()` raggruppa gli esercizi in base a questo valore (`difficolta.lower()`), etichettando il gruppo base come «Livello Base» e gli altri come «Livello <valore>».
 * **`DATI ... FINE DATI`**: Modello di parametri in formato `chiave = valore`. Supporta interi, float, boolean (`true`/`false`), stringhe, liste e dizionari Python annidati (anche su più righe con parentesi `{`, `[`, `(` bilanciate), valutati dal parser tramite `ast.literal_eval`.
 * **`CODICE ... FINE CODICE`**: Definizione obbligatoria della funzione Python `def genera(dati):`.
 
@@ -120,7 +134,28 @@ vettore = genera_espressione_da_struttura(
 )
 ```
 Importando `METODO genera_espressione_da_struttura DA metodi.generazione` nei `METODI ESTERNI`. Ogni nuova esecuzione casuale rispetta esattamente il numero di termini, i prodotti e i sotto-gruppi di ciascun nodo dell'albero, mantenendo invariate le posizioni dei sottonodi strutturati. Se `struttura_ast` è assente (librerie legacy o senza struttura ad albero), resta attivo il fallback su `genera_annidata` / `genera_espressione`.
-`EsecutoreLibrerieVlb` passa una `copy.deepcopy()` di `esercizio.dati` a ogni singola chiamata di `genera(dati)` per garantire l'immutabilità di `struttura_ast` tra generazioni consecutive.
+
+L'albero può essere **asimmetrico**: ogni nodo `gruppo` porta i propri conteggi reali (`n_termini`, `n_prodotti`) e i propri `parametri`, indipendenti da quelli dei fratelli (es. sottonodo A = 6 termini, sottonodo B = 4 termini, sottonodo C annidato = 3). La generazione preserva il numero esatto di figli per ogni sottonodo e la posizione dei sottonodi strutturati; il mescolamento delle posizioni dei nodi avviene solo quando il gruppo non contiene sotto-gruppi, mentre i valori delle foglie possono essere mescolati secondo `applica_shuffle`.
+
+`genera_espressione_da_struttura()` tratta lo schema come **di sola lettura**: opera su una copia locale profonda e usa esclusivamente nuovi oggetti `Fraction` per coefficienti e frazioni, quindi `struttura_ast` resta invariata dopo ogni generazione. Anche `EsecutoreLibrerieVlb` passa una `copy.deepcopy()` di `esercizio.dati` a ogni singola chiamata di `genera(dati)`, garantendo l'isolamento tra generazioni consecutive.
+
+### 2.5 Modalità Append («Aggiungi a libreria esistente»)
+Quando il pannello Librerie salva su un file `.vlib` già esistente:
+
+* i nuovi blocchi `ESERCIZIO ... FINE ESERCIZIO` vengono inseriti **immediatamente prima dell'ultima riga `FINE LIBRERIA`** (`_inserisci_blocco_esercizio()` usa `rfind`). Il parser si ferma alla prima `FINE LIBRERIA`: un blocco aggiunto in coda al file verrebbe ignorato.
+* I `METODI ESTERNI` richiesti dal nuovo esercizio (`DICHIARAZIONI_METODI_ESERCIZIO`) vengono unificati nell'intestazione iniziale **senza duplicati**: `_integra_metodi_esterni()` aggiunge solo le dichiarazioni assenti, subito dopo la riga `METODI ESTERNI` (o crea la sezione se manca).
+* Nella modalità «Sovrascrivi intera libreria», se l'esercizio target esiste il suo blocco `ESERCIZIO ... FINE ESERCIZIO` viene sostituito; altrimenti il nuovo blocco viene inserito prima di `FINE LIBRERIA`.
+
+### 2.6 Modalità di svolgimento (`modalita` nei `DATI`)
+La chiave `modalita` del blocco `DATI` determina lo svolgimento salvato con l'esercizio. È **ereditata dal pannello Soluzioni attivo** nello Studio (`PannelloSoluzioniWidget.modalita_attiva()`, valori `PannelloSoluzioniWidget.MODALITA_ALGORITMI`). I valori ufficiali sono:
+
+| `modalita` | Solutore (`metodi/svolgimento.py`) | Significato |
+| :--- | :--- | :--- |
+| `passo` | `svolgimento_passo_passo` | Singola operazione atomica. |
+| `livelli` | `svolgimento_per_priorita` | PRIORITÀ ALGEBRICA: operazioni di pari precedenza. |
+| `gerarchico_ast` | `svolgimento_gerarchico_ast` | PROFONDITÀ AST: sotto-espressioni risolte bottom-up, poi priorità algebrica. |
+
+Il codice generato usa `solutore_svolgimento(modalita)`; in assenza della chiave il default è `livelli`. La modalità legacy `totale` (solo risultato finale) resta gestita dal codice generato per retro-compatibilità.
 
 ---
 

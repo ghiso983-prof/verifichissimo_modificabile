@@ -8,7 +8,8 @@ La gerarchia delle operazioni è comune alle due modalità:
 4. somme algebriche.
 
 La modalità ``passo`` esegue una sola operazione per volta, la modalità
-``livelli`` esegue tutte le operazioni dello stesso tipo in un unico passaggio.
+``livelli`` (chiave storica della PRIORITÀ ALGEBRICA) esegue tutte le
+operazioni dello stesso tipo in un unico passaggio.
 La modalità ``gerarchico_ast`` risolve prima la sotto-espressione più profonda
 (PROFONDITÀ AST del modello a dizionari), ne sostituisce il valore nella riga
 genitore e prosegue risalendo fino alla PRIORITÀ ALGEBRICA finale.
@@ -58,7 +59,7 @@ def _nega_elemento(x: dict) -> dict:
 
 
 def _normalizza_vuoti(v: list[dict]) -> list[dict]:
-    """Sostituisce i livelli vuoti con uno zero e ricostruisce i gruppi."""
+    """Sostituisce le righe vuote con uno zero e ricostruisce i gruppi."""
     nuovo: list[dict] = []
     for x in v:
         if x.get("tipo") == "gruppo":
@@ -76,7 +77,7 @@ def _normalizza_vuoti(v: list[dict]) -> list[dict]:
 
 
 def _rimuovi_barrati(v: list[dict]) -> tuple[list[dict], bool]:
-    """Rimuove i nodi barrati, ricorsivamente, da un livello."""
+    """Rimuove i nodi barrati, ricorsivamente, da una riga."""
     nuovo: list[dict] = []
     cambiato = False
     for x in v:
@@ -101,7 +102,7 @@ def _rimuovi_barrati(v: list[dict]) -> tuple[list[dict], bool]:
 # ---------------------------------------------------------------------------
 
 
-def _distribuisci_negazioni_livello(v: list[dict],
+def _distribuisci_negazioni_priorita(v: list[dict],
                                     tutte: bool) -> tuple[list[dict], bool]:
     """Distribuisce i segni negativi dei gruppi additivi."""
     nuovo: list[dict] = []
@@ -118,7 +119,7 @@ def _distribuisci_negazioni_livello(v: list[dict],
                 return _normalizza_vuoti(nuovo), True
             continue
         if x.get("tipo") == "gruppo":
-            interno, modificato = _distribuisci_negazioni_livello(
+            interno, modificato = _distribuisci_negazioni_priorita(
                 x["elementi"], tutte
             )
             copia = _copia_elemento(x)
@@ -163,9 +164,9 @@ def _semplifica_frazione(x: dict) -> dict:
     return numero(valore)
 
 
-def _semplifica_frazioni_livello(v: list[dict],
+def _semplifica_frazioni_priorita(v: list[dict],
                                  tutte: bool) -> tuple[list[dict], bool]:
-    """Riduce le frazioni del livello, una sola oppure tutte."""
+    """Riduce le frazioni della riga, una sola oppure tutte."""
     nuovo: list[dict] = []
     cambiato = False
     indice = 0
@@ -212,7 +213,7 @@ def _semplifica_frazioni_livello(v: list[dict],
             indice += 1
             continue
         if x.get("tipo") == "gruppo":
-            interno, modificato = _semplifica_frazioni_livello(
+            interno, modificato = _semplifica_frazioni_priorita(
                 x["elementi"], tutte
             )
             copia = _copia_elemento(x)
@@ -248,7 +249,7 @@ def _valore_opponibile(x: dict) -> Fraction | None:
 
 
 def _trova_coppia_opposti(v: list[dict]) -> tuple[int, int] | None:
-    """Trova la prima coppia di termini con valori opposti nello stesso livello."""
+    """Trova la prima coppia di termini con valori opposti nella stessa riga."""
     positivi: dict[Fraction, list[int]] = {}
     negativi: dict[Fraction, list[int]] = {}
     for indice, x in enumerate(v):
@@ -267,16 +268,16 @@ def _trova_coppia_opposti(v: list[dict]) -> tuple[int, int] | None:
 
 
 def _marca_coppia(v: list[dict], primo: int, secondo: int) -> list[dict]:
-    """Restituisce una copia del livello con la coppia barrata."""
+    """Restituisce una copia della riga con la coppia barrata."""
     nuovo = [_copia_elemento(x) for x in v]
     nuovo[primo]["barrato"] = True
     nuovo[secondo]["barrato"] = True
     return nuovo
 
 
-def _marca_opposti_livello(v: list[dict],
+def _marca_opposti_priorita(v: list[dict],
                            tutte: bool) -> tuple[list[dict], bool]:
-    """Barra una o tutte le coppie di termini opposti del livello."""
+    """Barra una o tutte le coppie di termini opposti della riga."""
     if tutte:
         copia = [_copia_elemento(x) for x in v]
         positivi: dict[Fraction, list[int]] = {}
@@ -297,7 +298,7 @@ def _marca_opposti_livello(v: list[dict],
                 cambiato = True
         for indice, x in enumerate(copia):
             if x.get("tipo") == "gruppo":
-                interno, modificato = _marca_opposti_livello(
+                interno, modificato = _marca_opposti_priorita(
                     x["elementi"], tutte=True
                 )
                 if modificato:
@@ -310,7 +311,7 @@ def _marca_opposti_livello(v: list[dict],
     nuovo = [_copia_elemento(x) for x in v]
     for indice, x in enumerate(nuovo):
         if x.get("tipo") == "gruppo":
-            interno, modificato = _marca_opposti_livello(x["elementi"], False)
+            interno, modificato = _marca_opposti_priorita(x["elementi"], False)
             if modificato:
                 nuovo[indice]["elementi"] = interno
                 return nuovo, True
@@ -322,9 +323,9 @@ def _marca_opposti_livello(v: list[dict],
 # ---------------------------------------------------------------------------
 
 
-def _risolvi_prodotti_livello(v: list[dict],
+def _risolvi_prodotti_priorita(v: list[dict],
                               tutte: bool) -> tuple[list[dict], bool]:
-    """Risolve un prodotto oppure tutti i prodotti del livello."""
+    """Risolve un prodotto oppure tutti i prodotti della riga."""
     nuovo: list[dict] = []
     cambiato = False
     indice = 0
@@ -341,7 +342,7 @@ def _risolvi_prodotti_livello(v: list[dict],
                 return _normalizza_vuoti(nuovo), True
             continue
         if x.get("tipo") == "gruppo":
-            interno, modificato = _risolvi_prodotti_livello(
+            interno, modificato = _risolvi_prodotti_priorita(
                 x["elementi"], tutte
             )
             copia = _copia_elemento(x)
@@ -366,7 +367,7 @@ def _risolvi_prodotti_livello(v: list[dict],
 # ---------------------------------------------------------------------------
 
 
-def _collassa_gruppi_livello(v: list[dict],
+def _collassa_gruppi_priorita(v: list[dict],
                              tutte: bool) -> tuple[list[dict], bool]:
     """Sostituisce un gruppo con il suo unico elemento numerico."""
     nuovo: list[dict] = []
@@ -375,7 +376,7 @@ def _collassa_gruppi_livello(v: list[dict],
     while indice < len(v):
         x = v[indice]
         if x.get("tipo") == "gruppo":
-            interno, modificato = _collassa_gruppi_livello(
+            interno, modificato = _collassa_gruppi_priorita(
                 x["elementi"], tutte
             )
             copia = _copia_elemento(x)
@@ -406,13 +407,13 @@ def _collassa_gruppi_livello(v: list[dict],
     return nuovo, cambiato
 
 
-def _somma_livello(v: list[dict], tutte: bool) -> tuple[list[dict], bool]:
-    """Somma i termini numerici di un livello, dopo le operazioni prioritarie."""
+def _somma_priorita(v: list[dict], tutte: bool) -> tuple[list[dict], bool]:
+    """Somma i termini numerici di una riga, dopo le operazioni prioritarie."""
     v = [_copia_elemento(x) for x in v]
     cambiato = False
     for indice, x in enumerate(v):
         if x.get("tipo") == "gruppo":
-            interno, modificato = _somma_livello(x["elementi"], tutte)
+            interno, modificato = _somma_priorita(x["elementi"], tutte)
             if modificato:
                 v[indice]["elementi"] = interno
                 cambiato = True
@@ -985,22 +986,22 @@ def _passo(v: list[dict], tutte: bool) -> list[dict]:
     nuovo, cambiato = _rimuovi_barrati(nuovo)
     if cambiato:
         return _normalizza_vuoti(nuovo)
-    nuovo, cambiato = _distribuisci_negazioni_livello(nuovo, tutte)
+    nuovo, cambiato = _distribuisci_negazioni_priorita(nuovo, tutte)
     if cambiato:
         return _normalizza_vuoti(nuovo)
-    nuovo, cambiato = _semplifica_frazioni_livello(nuovo, tutte)
+    nuovo, cambiato = _semplifica_frazioni_priorita(nuovo, tutte)
     if cambiato:
         return _normalizza_vuoti(nuovo)
-    nuovo, cambiato = _marca_opposti_livello(nuovo, tutte)
+    nuovo, cambiato = _marca_opposti_priorita(nuovo, tutte)
     if cambiato:
         return _normalizza_vuoti(nuovo)
-    nuovo, cambiato = _risolvi_prodotti_livello(nuovo, tutte)
+    nuovo, cambiato = _risolvi_prodotti_priorita(nuovo, tutte)
     if cambiato:
         return _normalizza_vuoti(nuovo)
-    nuovo, cambiato = _collassa_gruppi_livello(nuovo, tutte)
+    nuovo, cambiato = _collassa_gruppi_priorita(nuovo, tutte)
     if cambiato:
         return _normalizza_vuoti(nuovo)
-    nuovo, cambiato = _somma_livello(nuovo, tutte)
+    nuovo, cambiato = _somma_priorita(nuovo, tutte)
     if cambiato:
         return _normalizza_vuoti(nuovo)
     return _normalizza_vuoti(nuovo)
@@ -1092,7 +1093,7 @@ def _sottoespressioni(nodi: list[dict], profondita: int = 1):
 def _trova_sottoespressione_piu_profonda(
     nodi: list[dict],
 ) -> tuple[int, list[dict], int, dict] | None:
-    """Restituisce la sotto-espressione più profonda; a pari livello la prima."""
+    """Restituisce la sotto-espressione più profonda; a pari profondità la prima."""
     migliore = None
     for candidato in _sottoespressioni(nodi):
         if migliore is None or candidato[0] > migliore[0]:
@@ -1116,7 +1117,7 @@ def _prossimo_passo_prodotto(nodo: dict) -> dict:
             fattori[indice] = _prossimo_passo_prodotto(fattore)
             return {"tipo": "prodotto", "fattori": fattori}
         if tipo == "gruppo":
-            interno, modificato = _risolvi_prodotti_livello(
+            interno, modificato = _risolvi_prodotti_priorita(
                 fattore.get("elementi", []), tutte=False
             )
             if modificato:
@@ -1139,7 +1140,7 @@ def svolgimento_gerarchico_ast(v: list[dict]) -> list[dict]:
     """Esegue un passo di svolgimento gerarchico bottom-up.
 
     Cerca la sotto-espressione più profonda dell'albero (gruppi e prodotti
-    annidati a qualsiasi livello) e la riduce di un solo passo: un prodotto con
+    annidati a qualsiasi profondità) e la riduce di un solo passo: un prodotto con
     più fattori viene moltiplicato progressivamente, conservando i fattori
     restanti, invece di essere collassato in un colpo solo. Il valore ottenuto
     sostituisce il fattore originario nella riga genitore. Quando non restano
@@ -1171,6 +1172,8 @@ def svolgimento_gerarchico_ast(v: list[dict]) -> list[dict]:
 
 # Registro centrale dei solutori didattici: unica sorgente di verità per la
 # modalità dichiarata nei DATI dei file .vlib e per il pannello delle soluzioni.
+# La chiave storica "livelli" identifica la PRIORITÀ ALGEBRICA
+# (svolgimento_per_priorita): non è la DIFFICOLTA né la PROFONDITÀ AST.
 SOLUTORI_SVOLGIMENTO = {
     "passo": svolgimento_passo_passo,
     "livelli": svolgimento_per_priorita,
@@ -1182,7 +1185,8 @@ def solutore_svolgimento(modalita: str):
     """Restituisce il solutore registrato per la modalità richiesta.
 
     Parametri:
-        modalita: str - Una tra ``passo``, ``livelli`` o ``gerarchico_ast``.
+        modalita: str - Una tra ``passo``, ``livelli`` (PRIORITÀ ALGEBRICA)
+            o ``gerarchico_ast`` (PROFONDITÀ AST).
 
     Restituisce:
         Callable - Funzione ``list[dict] -> list[dict]`` registrata.
@@ -1219,5 +1223,6 @@ def _soluzione_passaggi(v: list[dict], modalita: str) -> str:
     return "".join(parti)
 
 
-# Alias di retro-compatibilità: il nome storico resta valido.
+# Alias di retro-compatibilità: il nome storico resta valido per le .vlib
+# esistenti, ma non va usato in codice nuovo. Indica la PRIORITÀ ALGEBRICA.
 svolgimento_stesso_livello = svolgimento_per_priorita
