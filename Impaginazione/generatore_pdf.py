@@ -176,36 +176,27 @@ class AnalisiImpaginazione:
         return bool(self.verifiche_troppo_grandi)
 
 
-# Base tipografica e limiti dell'adattamento automatico.
+# Fallback tipografico quando la configurazione non indica una dimensione.
 FONT_SIZE_BASE = 16
 # Il font scala fino a 11px per far rientrare la verifica in un solo foglio A4.
 FONT_SIZE_MIN = 11
-FONT_SIZE_MAX = 18
-SOGLIA_RIEMPIMENTO_MINIMO = 0.75
-SOGLIA_RIEMPIMENTO = 0.80
-# Mantenuta per compatibilità: non forza più il ritorno a 16px.
-SOGLIA_STRARIPAMENTO = 1.15
 
 
-def _font_size_per_occupazione(rapporto: float) -> int:
-    """Sceglie il font (11-18px) in base all'occupazione stimata della pagina.
+def _font_size_per_occupazione(
+    rapporto: float, dimensione_base: int = FONT_SIZE_BASE
+) -> int:
+    """Riduce il font scelto dall'utente solo se il contenuto non entra.
 
-    - oltre la pagina il font scende in proporzione (15, 14, 13, 12, 11px)
-      finché la verifica rientra in un singolo foglio A4;
-    - sotto il 75-80% aumenta di 1-2px per riempire la pagina.
+    La dimensione base è quella della UI (``configurazione.font_size``): non
+    viene mai aumentata automaticamente. Se l'occupazione stimata supera la
+    pagina il font scende in proporzione (es. 20 → 15 → 12 → 11px).
     """
-    if rapporto <= 0:
-        return FONT_SIZE_BASE
-    if rapporto > 1.0:
-        # L'altezza scala quasi linearmente col font: il valore obiettivo è
-        # la dimensione base divisa per l'occupazione stimata.
-        obiettivo = int(FONT_SIZE_BASE / rapporto)
-        return max(FONT_SIZE_MIN, min(FONT_SIZE_BASE, obiettivo))
-    if rapporto < SOGLIA_RIEMPIMENTO_MINIMO:
-        return min(FONT_SIZE_MAX, FONT_SIZE_BASE + 2)
-    if rapporto < SOGLIA_RIEMPIMENTO:
-        return min(FONT_SIZE_MAX, FONT_SIZE_BASE + 1)
-    return FONT_SIZE_BASE
+    base = max(8, int(dimensione_base or FONT_SIZE_BASE))
+    if rapporto <= 0 or rapporto <= 1.0:
+        return base
+    # L'altezza scala quasi linearmente col font: obiettivo = base / rapporto.
+    obiettivo = int(base / rapporto)
+    return max(min(base, FONT_SIZE_MIN), obiettivo)
 
 
 def analizza_spazio(
@@ -251,11 +242,19 @@ def analizza_spazio(
             altezze.append(altezza)
         return altezze
 
-    altezze_base = stima_altezze(FONT_SIZE_BASE)
+    # La dimensione di partenza è quella scelta dall'utente nella UI.
+    font_base = max(
+        8,
+        int(
+            getattr(configurazione, "font_size", FONT_SIZE_BASE)
+            or FONT_SIZE_BASE
+        ),
+    )
+    altezze_base = stima_altezze(font_base)
     massima_base = max(altezze_base, default=0.0)
     rapporto = massima_base / utilizzabile if utilizzabile else 0.0
-    font_size = _font_size_per_occupazione(rapporto)
-    altezze = altezze_base if font_size == FONT_SIZE_BASE else stima_altezze(font_size)
+    font_size = _font_size_per_occupazione(rapporto, font_base)
+    altezze = altezze_base if font_size == font_base else stima_altezze(font_size)
 
     massima = max(altezze, default=utilizzabile)
     per_pagina = max(1, int(utilizzabile // massima)) if massima > 0 else 1
@@ -263,7 +262,7 @@ def analizza_spazio(
     troppo_grandi: list[tuple[int, str, float, int]] = []
     messaggi = [
         f"Formato pagina: {formato}. Spazio utilizzabile stimato: {utilizzabile}px.",
-        f"Font base {FONT_SIZE_BASE}px, dimensione adattata automaticamente: "
+        f"Font scelto {font_base}px, dimensione effettiva: "
         f"{font_size}px (occupazione stimata {rapporto:.0%} dello spazio utile).",
         f"Verifiche complete per pagina calcolate automaticamente: {per_pagina}.",
     ]
@@ -417,8 +416,8 @@ def _costruisci_html_unico_pdf(
     )
     from metodi import normalizza_matematica_html
 
-    analisi = analizza_spazio(verifiche, cfg)
-    font_size = analisi.font_size_consigliato
+    # Dimensione decisa dall'utente nella UI (nessun valore cablato).
+    font_size = max(8, int(getattr(cfg, "font_size", FONT_SIZE_BASE) or FONT_SIZE_BASE))
     formato = str(getattr(cfg, "formato_pagina", "A4")).upper()
     formati_css = {
         "A4": "A4 portrait",
@@ -448,7 +447,10 @@ def _costruisci_html_unico_pdf(
     intestazione = _intestazione_alunno()
 
     per_pagina = _per_pagina(verifiche, cfg)
-    masse = int(altezza_utile_pagina(cfg.formato_pagina) / per_pagina)
+    # Se le verifiche sono meno della capacità della pagina, ognuna può
+    # occupare lo spazio che le spetta (mai più della pagina intera).
+    gruppo = max(1, min(per_pagina, len(verifiche)))
+    masse = int(altezza_utile_pagina(cfg.formato_pagina) / gruppo)
     parti = [inizio_html, "<div class='pagi'>"]
 
     for idx, v in enumerate(verifiche, start=1):

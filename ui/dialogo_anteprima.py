@@ -34,7 +34,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from Impaginazione.opzioni_anteprima import ETICHETTE_IMPAGINAZIONE
+from Impaginazione.opzioni_anteprima import (
+    ETICHETTE_IMPAGINAZIONE,
+    FONT_SIZE_PREDEFINITO,
+)
 from services.generazione import conta_alunni_facilitati
 from ui.widgets import NamesSelector, NamesSelectorGenera
 
@@ -221,7 +224,7 @@ class DialogoAnteprima(QDialog):
         disposizione = QVBoxLayout(gruppo)
         self.font_size = QSpinBox(gruppo)
         self.font_size.setRange(8, 72)
-        self.font_size.setValue(20)
+        self.font_size.setValue(FONT_SIZE_PREDEFINITO)
         self.format = QComboBox(gruppo)
         self.format.addItems(["A4", "A3", "Letter", "Legal"])
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import html
 import random
-from typing import Any
 
 from metodi import normalizza_matematica_html
 from Configurazione.modelli import (
@@ -42,34 +41,17 @@ def _entita_mathml_compatibili_html(contenuto: str) -> str:
     return contenuto
 
 
-def _intestazione_html(font_size: int = 20) -> str:
-    """Restituisce l'intestazione HTML+CSS identica a motore_verifica.py._inizio_html().
+def _intestazione_html(font_size: int | None = None) -> str:
+    """HTML di apertura delle anteprime legacy.
 
-    Il font_size è in px, come in motore_verifica.py.
+    Riusa ``core.motore_verifica._inizio_html`` (unica sorgente del CSS di
+    base) e aggiunge solo gli stili propri delle anteprime informative.
     """
-    return (
-        "<!DOCTYPE html>"
-        "<html><head><meta charset='utf-8'><style>"
-        ".fr { display: inline-block; vertical-align: middle; font-size: 90%; text-align: center;}"
-        ".pagi{margin: 20px 50px 20px 20px;}"
-        ".fr span { display: block; margin: 0px 6px 0px 6px; }"
-        f"body{{ font-size: {font_size}px;}}"
-        ".par{ font-size: 48px;}"
-        ".fd { padding-top: .05em; border-top: .125em black solid; }"
-        "#tit{padding-left: 20px;}"
-        "#tabe{text-align:center; border: 1px solid black;}"
-        "td{border: 1px solid black;}"
-        "#nom{font-size: 16px;}"
-        ".radicenum{padding-top: .05em; border-top: .125em black solid;}"
-        ".radfra{font-size: 200%; margin-top: 120px;}"
-        ".dimi2{ font-size: 24px; }"
-        ".rad{padding-top: .05em; border-top: .100em black solid; }"
-        ".traes{color: white; font-size: 12px;}"
-        ".bianco{margin: 0px 20px 0px 20px;}"
-        ".es-riga{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;}"
-        ".es-testo{flex:1;min-width:0;}"
-        "mtable{border-collapse:collapse;} "
-        "mo[stretchy='true']{font-size:180%;}"
+    from core.motore_verifica import _inizio_html
+    from Impaginazione.opzioni_anteprima import FONT_SIZE_PREDEFINITO
+
+    dimensione = int(font_size or FONT_SIZE_PREDEFINITO)
+    stili_anteprima = (
         # Stili aggiuntivi per modalità anteprima generale (tabelle, badge)
         "h1{color:#1e3a8a;font-size:1.3em;margin-top:12px;}"
         ".badge{display:inline-block;padding:2px 8px;font-size:.8em;font-weight:600;"
@@ -86,12 +68,13 @@ def _intestazione_html(font_size: int = 20) -> str:
         "letter-spacing:.05em;margin-bottom:4px;color:#15803d;}"
         ".header-studente{border:1px solid #cbd5e1;background:#f8fafc;border-radius:6px;"
         "padding:10px 14px;margin-bottom:14px;font-size:.9em;color:#334155;}"
-        "</style></head><body>"
     )
-
-
-# Costante mantenuta per compatibilità coi test esistenti
-STILE_BASE_HTML = _intestazione_html(20)
+    return (
+        "<!DOCTYPE html>"
+        + _inizio_html(dimensione).replace(
+            "</style>", stili_anteprima + "</style>", 1
+        )
+    )
 
 
 def genera_anteprima_verifica_motore(
@@ -177,7 +160,7 @@ def genera_anteprima_generale(
     nome_verifica: str,
 ) -> str:
     """MODALITÀ A: Anteprima generale della composizione senza eseguire generatori casuali."""
-    intestazione = _intestazione_html(16)
+    intestazione = _intestazione_html()
     parti = [intestazione, "<div style='margin:20px 50px 20px 20px;'>"]
     parti.append(f"<h1>Anteprima Generale Composizione: {html.escape(nome_verifica)}</h1>")
     parti.append(
@@ -393,98 +376,101 @@ def genera_anteprima_messaggio(messaggio: str, font_size: int = 16) -> str:
 
 def genera_anteprima_verifiche_modale(
     verifiche: list[VerificaGenerata],
-    font_size: int = 20,
+    font_size: int | None = None,
     tipo_impaginazione: str = "normale",
     titoli: list[str] | None = None,
     font_family: str = "Segoe UI",
     formato_pagina: str = "A4",
     verifiche_per_pagina: int | None = None,
+    nome_verifica: str = "verifica",
 ) -> str:
-    """Anteprima integrale di TUTTE le verifiche generate per la finestra modale.
+    """Anteprima integrale delle verifiche, con la stessa pipeline del PDF.
 
-    I fogli A4 bianchi raggruppano lo stesso numero di verifiche complete
-    calcolato dal motore di stampa (``verifiche_per_pagina``): nessuna
-    verifica viene mai spezzata tra due fogli. Riusa le stesse funzioni di
-    ``core.motore_verifica`` senza modificarle. Il titolo è «Verifica N. n»
-    oppure il nome dell'alunno; nessun titolo generico.
+    L'HTML proviene da ``_costruisci_html_unico_pdf()``, la stessa funzione
+    usata per la stampa: contenuti, intestazioni, spaziature e MathML sono
+    identici. In più, solo per lo schermo, ogni contenitore ``.pagi`` viene
+    reso come foglio A4 bianco su sfondo grigio con ombra.
     """
-    from core.motore_verifica import _inizio_html, _riga_esercizio
+    from dataclasses import replace
+
+    from Configurazione.modelli import ConfigurazioneGenerazione
+    from Impaginazione.generatore_pdf import (
+        _costruisci_html_unico_pdf,
+        analizza_spazio,
+    )
     from Impaginazione.opzioni_anteprima import (
+        FONT_SIZE_PREDEFINITO,
+        MARGINE_STAMPA_PX,
         applica_opzioni_output,
         dimensioni_pagina,
     )
 
     if not verifiche:
         return genera_anteprima_messaggio("Nessuna verifica generata.")
+
+    preparate = list(verifiche)
+    if titoli:
+        preparate = [
+            replace(verifica, etichetta_studente=str(titoli[indice]).strip())
+            if indice < len(titoli) and str(titoli[indice]).strip()
+            else verifica
+            for indice, verifica in enumerate(verifiche)
+        ]
+
+    configurazione = ConfigurazioneGenerazione(
+        nome_verifica=nome_verifica,
+        numero_versioni=len(preparate),
+        font_size=int(font_size or FONT_SIZE_PREDEFINITO),
+        formato_pagina=formato_pagina,
+        font_family=font_family,
+    )
+    if verifiche_per_pagina:
+        configurazione.versioni_per_pagina = max(1, int(verifiche_per_pagina))
+
+    # Stessa funzione della stampa PDF: unica sorgente di verità.
+    codice = _costruisci_html_unico_pdf(
+        preparate, nome_verifica, configurazione
+    )
+
+    # Solo per lo schermo: i .pagi diventano fogli A4 bianchi su grigio.
     larghezza_px, altezza_px = dimensioni_pagina(formato_pagina)
     larghezza_mm = round(larghezza_px * 25.4 / 96, 1)
     altezza_mm = round(altezza_px * 25.4 / 96, 1)
-    massima = altezza_px
-    colonne = 2 if tipo_impaginazione == "ottimizzata" else 1
-    per_pagina = max(1, int(verifiche_per_pagina or 1))
-
-    parti = [
-        _inizio_html(font_size, font_family=font_family),
-        # Resa "foglio di carta": sfondo grigio neutro e fogli A4 bianchi
-        # centrati con ombra, margini e proporzioni reali.
-        "<style>"
+    stile_foglio = (
+        "<style id='anteprima-foglio'>"
         "body{background-color:#e5e7eb !important;margin:0;padding:20px 0;"
-        "display:flex;flex-direction:column;align-items:center;"
-        'font-family:"Segoe UI", Arial, sans-serif;}'
-        f".foglio-a4{{background:#ffffff !important;width:{larghezza_mm}mm;"
-        f"min-height:{altezza_mm}mm;padding:15mm 20mm;margin-bottom:25px;"
-        "box-shadow:0 4px 15px rgba(0,0,0,0.18);border-radius:2px;"
-        "box-sizing:border-box;position:relative;page-break-after:always;}"
-        ".foglio-a4:last-child{page-break-after:auto;}"
+        "display:flex;flex-direction:column;align-items:center;}"
+        f".pagi.foglio-a4{{background:#ffffff !important;width:{larghezza_mm}mm;"
+        f"min-height:{altezza_mm}mm;padding:15mm !important;"
+        "margin:0 0 25px !important;box-shadow:0 4px 15px rgba(0,0,0,0.18);"
+        "border-radius:2px;box-sizing:border-box;position:relative;}"
         ".quesito-row{display:flex !important;"
         "justify-content:space-between !important;"
         "align-items:baseline !important;width:100% !important;"
         "margin-bottom:8px;}"
-        ".intestazione-anteprima{font-weight:bold;margin-bottom:8px;}"
-        ".verifica-in-foglio{margin-bottom:1.2em;}"
-        ".verifica-in-foglio:last-child{margin-bottom:0;}"
-        "</style>",
-    ]
-    for inizio in range(0, len(verifiche), per_pagina):
-        gruppo = list(
-            enumerate(verifiche[inizio:inizio + per_pagina], start=inizio)
-        )
-        parti.append(
-            f"<section class='scheda-verifica foglio-a4' "
-            f"data-altezza-massima='{massima}'>"
-        )
-        for indice, verifica in gruppo:
-            titolo = ""
-            if titoli and indice < len(titoli):
-                titolo = str(titoli[indice] or "")
-            titolo = titolo.strip() or f"Verifica N. {verifica.numero_versione}"
-            parti.append(
-                "<div class='verifica-in-foglio'>"
-                f"<div class='intestazione-anteprima'>{html.escape(titolo)}</div>"
-                f"<div class='esercizi-anteprima' data-colonne='{colonne}'>"
-            )
-            for esercizio in verifica.esercizi:
-                riga = _riga_esercizio(
-                    esercizio.numero_esercizio,
-                    normalizza_matematica_html(esercizio.testo),
-                    esercizio.punteggio,
-                )
-                # Stessa classe di margine del PDF: spaziatura identica.
-                parti.append(f"<div class='esercizio-anteprima'>{riga}</div>")
-            parti.append("</div></div>")
-        parti.append("</section>")
-    parti.append("</body></html>")
+        "</style>"
+    )
+    codice = codice.replace("</head>", stile_foglio + "</head>", 1)
+    codice = codice.replace("<div class='pagi'>", "<div class='pagi foglio-a4'>")
+
+    per_pagina = int(configurazione.versioni_per_pagina or 0)
+    if per_pagina <= 0:
+        per_pagina = analizza_spazio(
+            preparate, configurazione
+        ).verifiche_per_pagina
     return applica_opzioni_output(
-        "".join(parti),
+        codice,
         tipo_impaginazione,
         normalizza_intestazioni=False,
-        altezza_massima_scheda=massima,
+        altezza_massima_scheda=(
+            (altezza_px - 2 * MARGINE_STAMPA_PX) / max(1, per_pagina)
+        ),
     )
 
 
 def genera_anteprima_verifica_modale(
     verifica: VerificaGenerata,
-    font_size: int = 20,
+    font_size: int | None = None,
     tipo_impaginazione: str = "normale",
     mostra_intestazione: bool = False,
     titolo: str = "",
@@ -492,11 +478,14 @@ def genera_anteprima_verifica_modale(
     formato_pagina: str = "A4",
 ) -> str:
     """Anteprima della singola verifica: delega alla versione multi-verifica."""
+    etichetta = str(titolo or "").strip() or (
+        f"Verifica N. {verifica.numero_versione}"
+    )
     return genera_anteprima_verifiche_modale(
         [verifica],
         font_size,
         tipo_impaginazione,
-        [titolo] if mostra_intestazione else None,
+        [etichetta],
         font_family,
         formato_pagina,
     )

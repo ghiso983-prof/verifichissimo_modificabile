@@ -269,7 +269,7 @@ def genera_verifiche_da_assegnazioni(
                 verifica.etichetta_studente = assegnazione.nome
             else:
                 verifica.etichetta_studente = (
-                    f"Verifica n. {assegnazione.numero_verifica}"
+                    f"Verifica N. {assegnazione.numero_verifica}"
                 )
 
             if assegnazione.semplificata:

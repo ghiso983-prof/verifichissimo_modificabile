@@ -211,9 +211,9 @@ Le opzioni sono applicate esclusivamente all'HTML già generato da `Impaginazion
 | Intestazione verifica | `Verifica N. n` oppure nome alunno | Il numero compare in modalità numerazione; con classe e assegnazione «per nome» compare l'alunno. Nessun titolo generico. |
 | Numerazione esercizi | `1)`, `2)`, ... | Il numero resta sulla stessa riga del quesito (`white-space: nowrap`). |
 | Riga esercizio | Flexbox | Numero, espressione e punteggio sulla stessa riga (`align-items: baseline`); i `<p>` interni al testo diventano inline. |
-| Auto-fit font | automatico | Se un esercizio eccede la larghezza utile, il font scende progressivamente (fino a 10px nell'anteprima) senza spezzare la formula né generare errore. Nella stampa il font scala 16 → 15/14/13/12/11px in proporzione all'occupazione, senza reset forzato a 16px. |
+| Auto-fit font | automatico | Se un esercizio eccede la larghezza utile, il font scende progressivamente (fino a 10px nell'anteprima) senza spezzare la formula né generare errore. Nella stampa si parte dal font scelto dall'utente e lo si riduce in proporzione all'occupazione (minimo 11px), senza mai aumentarlo. |
 | Riempimento pagina | automatico | `verifiche_per_pagina` è calcolato da `analizza_spazio()`: più verifiche brevi condividono lo stesso foglio, una verifica lunga occupa da sola la pagina. Nessuna verifica viene mai spezzata o tagliata tra due pagine. |
-| Fedeltà anteprima/PDF | stesso CSS | Anteprima e stampa condividono `_inizio_html`, la spaziatura `margin-bottom: 0.8em`, il font auto-adattato e la riga Flexbox `.es-riga`/`.quesito-row`. |
+| Fedeltà anteprima/PDF | stesso CSS | Anteprima e stampa condividono `_inizio_html`, la spaziatura `margin-bottom: 12px`, il font scelto nella UI e la riga Flexbox `.es-riga`/`.quesito-row`; l'anteprima è generata da `_costruisci_html_unico_pdf()` come il PDF. |
 | Foglio di anteprima | A4/A3/Letter/Legal | Fogli bianchi centrati su sfondo grigio `#e5e7eb`, con ombra reale e proporzioni del formato; ogni foglio è separato dal successivo. |
 | Anteprima | tutte le verifiche | La finestra mostra l'intero documento generato, una scheda per verifica, non solo la prima. |
 | Svolgimenti | «SVOLGIMENTI E SOLUZIONI» | Sempre su riga/sezione dedicata, separata dagli esercizi. |

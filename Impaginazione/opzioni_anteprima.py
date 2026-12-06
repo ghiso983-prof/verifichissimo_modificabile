@@ -23,6 +23,10 @@ from __future__ import annotations
 
 import re
 
+# Unica dimensione predefinita dell'interfaccia: nessun font-size cablato
+# sparso nei moduli di anteprima.
+FONT_SIZE_PREDEFINITO = 20
+
 TIPI_IMPAGINAZIONE = ("normale", "centrata", "ottimizzata")
 
 # Etichette usate dalla finestra modale.
@@ -192,7 +196,7 @@ def _css_numerazione() -> str:
         ".testo-esercizio>p+p::before,.testo-soluzione>p+p::before{content:' ';}"
         # Stessa spaziatura tra esercizi nell'anteprima e nel PDF.
         ".es-riga-testo,.esercizio-anteprima{break-inside:avoid;"
-        "page-break-inside:avoid;margin-bottom:0.8em;}"
+        "page-break-inside:avoid;margin-bottom:12px;}"
         "</style>"
     )
 
@@ -336,6 +340,7 @@ def applica_opzioni_output(
 
 __all__ = [
     "ETICHETTE_IMPAGINAZIONE",
+    "FONT_SIZE_PREDEFINITO",
     "FORMATI_PAGINA_PX",
     "MARGINE_STAMPA_PX",
     "TIPI_IMPAGINAZIONE",

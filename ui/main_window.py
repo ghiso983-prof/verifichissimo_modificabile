@@ -362,7 +362,7 @@ class GenerateTab(QWidget):
             analisi = analizza_spazio(verifiche, cfg)
             return genera_anteprima_verifiche_modale(
                 verifiche,
-                font_size=analisi.font_size_consigliato,
+                font_size=cfg.font_size,
                 tipo_impaginazione=self.dialogo_anteprima.tipo_impaginazione(),
                 titoli=titoli,
                 font_family=cfg.font_family,
@@ -1010,7 +1010,7 @@ class LevelsTab(QWidget):
             analisi = analizza_spazio(verifiche, cfg)
             return genera_anteprima_verifiche_modale(
                 verifiche,
-                font_size=analisi.font_size_consigliato,
+                font_size=cfg.font_size,
                 tipo_impaginazione=self.dialogo_anteprima.tipo_impaginazione(),
                 titoli=titoli,
                 font_family=cfg.font_family,
