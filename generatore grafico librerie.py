@@ -1722,6 +1722,24 @@ def _conta_prodotti_nodo(nd: NodoTermine | None) -> int:
         return 1 + sum(_conta_prodotti_nodo(f) for f in fattori)
     return 0
 
+# Dichiarazioni METODI ESTERNI richieste dal codice generato per gli esercizi.
+# Vengono integrate nell'intestazione della libreria di destinazione quando
+# si aggiunge un esercizio a un file .vlib esistente.
+DICHIARAZIONI_METODI_ESERCIZIO = (
+    "METODO genera_espressione DA metodi.generazione\n",
+    "METODO genera_espressione_da_struttura DA metodi.generazione\n",
+    "METODO genera_annidata DA metodi.generazione\n",
+    "METODO shuffle_espressione DA metodi.generazione\n",
+    "METODO calcolo_totale DA metodi.calcoli\n",
+    "METODO svolgimento_passo_passo DA metodi.svolgimento\n",
+    "METODO svolgimento_stesso_livello DA metodi.svolgimento\n",
+    "METODO solutore_svolgimento DA metodi.svolgimento\n",
+    "METODO mostra_espressione DA metodi.visualizzazione\n",
+    "METODO mat DA metodi.visualizzazione\n",
+    "METODO riga DA metodi.visualizzazione\n",
+    "METODO mn DA metodi.visualizzazione\n",
+)
+
 class PannelloLibrerieVlibWidget(QWidget):
     def __init__(self, cartella_librerie: Path, parent: QWidget | None = None, studio_radice: NodoTermine | None = None) -> None:
         super().__init__(parent)
@@ -1809,7 +1827,6 @@ class PannelloLibrerieVlibWidget(QWidget):
         form.addRow("ID nuova lib:", self.edit_nuova_lib_id)
         form.addRow("Nome nuova lib:", self.edit_nuova_lib_nome)
         form.addRow("Esercizio target:", self.combo_es_esistente)
-        form.addRow("", self.btn_aggiungi_memoria)
 
         layout.addWidget(box_es)
 
@@ -1819,16 +1836,35 @@ class PannelloLibrerieVlibWidget(QWidget):
         self.lista_memoria = QListWidget()
         lay_mem.addWidget(self.lista_memoria)
 
+        # Riga 1 (Gestione Memoria): pulsanti affiancati in orizzontale.
+        riga_memoria = QHBoxLayout()
+        self.btn_metti_memoria = self.btn_aggiungi_memoria
+        self.btn_rimuovi_memoria = QPushButton("Rimuovi")
+        self.btn_rimuovi_memoria.clicked.connect(self._rimuovi_selezionato)
+        self.btn_rimuovi_mem = self.btn_rimuovi_memoria  # alias storico
+        riga_memoria.addWidget(self.btn_metti_memoria)
+        riga_memoria.addWidget(self.btn_rimuovi_memoria)
+        lay_mem.addLayout(riga_memoria)
+
+        # Riga 2 (Azioni Salvataggio): un pulsante per ciascuna destinazione.
         riga_salva = QHBoxLayout()
-        self.btn_rimuovi_mem = QPushButton("Rimuovi")
-        self.btn_rimuovi_mem.clicked.connect(self._rimuovi_selezionato)
-        self.btn_salva_modifiche = QPushButton("Salva modifiche")
-        self.btn_salva_modifiche.clicked.connect(self._salva_modifiche)
-        riga_salva.addWidget(self.btn_rimuovi_mem)
-        riga_salva.addWidget(self.btn_salva_modifiche)
+        self.btn_salva_nuova = QPushButton("Salva nuova")
+        self.btn_salva_nuova.clicked.connect(lambda _c=False: self._salva_azione(0))
+        self.btn_aggiungi_esistente = QPushButton("Aggiungi a esistente")
+        self.btn_aggiungi_esistente.clicked.connect(lambda _c=False: self._salva_azione(1))
+        self.btn_sovrascrivi = QPushButton("Sovrascrivi")
+        self.btn_sovrascrivi.clicked.connect(lambda _c=False: self._salva_azione(2))
+        riga_salva.addWidget(self.btn_salva_nuova)
+        riga_salva.addWidget(self.btn_aggiungi_esistente)
+        riga_salva.addWidget(self.btn_sovrascrivi)
         lay_mem.addLayout(riga_salva)
 
         layout.addWidget(box_mem)
+
+        self.setMinimumHeight(0)
+        politica = self.sizePolicy()
+        politica.setVerticalPolicy(QSizePolicy.Minimum)
+        self.setSizePolicy(politica)
 
         self._ricarica_librerie_esistenti()
         self._aggiorna_stato_libreria_target()
@@ -1895,7 +1931,7 @@ class PannelloLibrerieVlibWidget(QWidget):
                 nomi.add(item.nome.strip().casefold())
         return nomi
 
-    def _aggiungi_in_memoria(self) -> None:
+    def _aggiungi_in_memoria_impl(self) -> None:
         nome = self.edit_nome_es.text().strip()
         desc = self.edit_desc_es.text().strip()
         livello = self.edit_livello_vlib.text().strip() or "livellobase"
@@ -1932,6 +1968,7 @@ class PannelloLibrerieVlibWidget(QWidget):
                 QMessageBox.critical(self, "Nome duplicato", f"Nome esercizio '{nome}' già esistente.")
                 return
             es_sost = ""
+            lib_id, lib_nome = percorso_target.stem, percorso_target.stem
         else:
             cod_az = "modifica_esistente"
             percorso_str = self.combo_lib_esistente.currentData()
@@ -1996,6 +2033,19 @@ class PannelloLibrerieVlibWidget(QWidget):
         self.lista_memoria.addItem(
             f"[{cod_az}] {nome} ({self.tipo_corrente}, {item.modalita_soluzione}) -> {percorso_target.name}"
         )
+
+    def _aggiungi_in_memoria(self) -> bool:
+        """Mette l'esercizio corrente in memoria; True se l'operazione è riuscita."""
+        prima = len(self.esercizi_memoria)
+        self._aggiungi_in_memoria_impl()
+        return len(self.esercizi_memoria) > prima
+
+    def _salva_azione(self, indice_azione: int) -> None:
+        """Azione compatta: imposta la destinazione, mette in memoria e salva subito."""
+        self.combo_azione.setCurrentIndex(indice_azione)
+        if not self._aggiungi_in_memoria():
+            return
+        self._salva_modifiche()
 
     def _rimuovi_selezionato(self) -> None:
         row = self.lista_memoria.currentRow()
@@ -2099,6 +2149,45 @@ class PannelloLibrerieVlibWidget(QWidget):
             f"FINE ESERCIZIO\n"
         )
 
+    def _integra_metodi_esterni(self, testo: str) -> str:
+        """Aggiunge all'intestazione i METODI ESTERNI mancanti usati dagli esercizi."""
+        mancanti = [
+            dichiarazione
+            for dichiarazione in DICHIARAZIONI_METODI_ESERCIZIO
+            if dichiarazione not in testo
+        ]
+        if not mancanti:
+            return testo
+        if "METODI ESTERNI\n" in testo:
+            return testo.replace(
+                "METODI ESTERNI\n",
+                "METODI ESTERNI\n" + "".join(mancanti),
+                1,
+            )
+        # Libreria senza sezione METODI ESTERNI: la inserisce prima del primo esercizio.
+        intestazione = "METODI ESTERNI\n" + "".join(mancanti) + "FINE METODI ESTERNI\n"
+        match = re.search(r"^ESERCIZIO\b", testo, flags=re.MULTILINE)
+        if match:
+            return testo[: match.start()] + intestazione + testo[match.start():]
+        fine = testo.rfind("FINE LIBRERIA")
+        if fine >= 0:
+            return testo[:fine] + intestazione + testo[fine:]
+        return testo + "\n" + intestazione
+
+    def _inserisci_blocco_esercizio(self, testo: str, blocco: str) -> str:
+        """Inserisce ``blocco`` PRIMA dell'ultima direttiva ``FINE LIBRERIA``.
+
+        Il parser smette di leggere alla prima ``FINE LIBRERIA``: un blocco
+        aggiunto in coda al file verrebbe ignorato.
+        """
+        blocco_normalizzato = blocco.strip() + "\n"
+        posizione = testo.rfind("FINE LIBRERIA")
+        if posizione >= 0:
+            return testo[:posizione] + blocco_normalizzato + testo[posizione:]
+        if testo and not testo.endswith("\n"):
+            testo += "\n"
+        return testo + blocco_normalizzato + "FINE LIBRERIA\n"
+
     def _salva_modifiche(self) -> None:
         if not self.esercizi_memoria:
             QMessageBox.information(self, "Nulla da salvare", "Non ci sono esercizi in memoria.")
@@ -2140,17 +2229,7 @@ class PannelloLibrerieVlibWidget(QWidget):
                     percorso.write_text(contenuto, encoding="utf-8")
                 else:
                     testo = percorso.read_text(encoding="utf-8")
-                    dichiarazioni_richieste = (
-                        "METODO solutore_svolgimento DA metodi.svolgimento\n",
-                        "METODO genera_espressione_da_struttura DA metodi.generazione\n",
-                    )
-                    for dichiarazione in dichiarazioni_richieste:
-                        if dichiarazione not in testo and "METODI ESTERNI\n" in testo:
-                            testo = testo.replace(
-                                "METODI ESTERNI\n",
-                                "METODI ESTERNI\n" + dichiarazione,
-                                1,
-                            )
+                    testo = self._integra_metodi_esterni(testo)
                     for it in items:
                         nuovo_blocco = self._blocco_esercizio_vlib(it).strip()
                         if it.modalita_salvataggio == "modifica_esistente" and it.esercizio_da_sostituire:
@@ -2159,11 +2238,13 @@ class PannelloLibrerieVlibWidget(QWidget):
                                 flags=re.MULTILINE | re.DOTALL,
                             )
                             if pattern.search(testo):
-                                testo = pattern.sub(nuovo_blocco, testo, count=1)
+                                # lambda: evita che backslash nel blocco siano
+                                # interpretati come escape del template re.sub.
+                                testo = pattern.sub(lambda _m: nuovo_blocco, testo, count=1)
                             else:
-                                testo = testo.replace("FINE LIBRERIA", nuovo_blocco + "\nFINE LIBRERIA", 1)
+                                testo = self._inserisci_blocco_esercizio(testo, nuovo_blocco)
                         else:
-                            testo = testo.replace("FINE LIBRERIA", nuovo_blocco + "\nFINE LIBRERIA", 1)
+                            testo = self._inserisci_blocco_esercizio(testo, nuovo_blocco)
                     percorso.write_text(testo, encoding="utf-8")
 
             QMessageBox.information(
@@ -2201,6 +2282,11 @@ class StudioEspressioniWidget(QWidget):
 
         tabs = QTabWidget()
         tabs.setDocumentMode(True)
+        # Altezza aderente al contenuto minimo: evita che la scheda più alta
+        # (Librerie) imponga l'altezza anche a Lavagna e Soluzioni.
+        politica_tabs = tabs.sizePolicy()
+        politica_tabs.setVerticalPolicy(QSizePolicy.Minimum)
+        tabs.setSizePolicy(politica_tabs)
 
         tab_lavagna = QWidget()
         lay_lav = QHBoxLayout(tab_lavagna)

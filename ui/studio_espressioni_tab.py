@@ -58,9 +58,13 @@ class StudioEspressioniTab(QWidget):
 
         cartella = self.services.gestore.cartella_librerie / "Matematica"
         self.studio.imposta_cartella_librerie(cartella)
-        self.studio.pannello_librerie.btn_salva_modifiche.clicked.connect(
-            self._dopo_salvataggio_studio
-        )
+        pannello = self.studio.pannello_librerie
+        for bottone in (
+            pannello.btn_salva_nuova,
+            pannello.btn_aggiungi_esistente,
+            pannello.btn_sovrascrivi,
+        ):
+            bottone.clicked.connect(self._dopo_salvataggio_studio)
         # Riquadro superiore: stretch 1 (priority); eventuale riquadro inferiore: stretch 0
         layout.addWidget(self.studio, 1)
         # Spinge eventuali widget successivi al minimo; il basso della pagina resta aderente al contenuto
