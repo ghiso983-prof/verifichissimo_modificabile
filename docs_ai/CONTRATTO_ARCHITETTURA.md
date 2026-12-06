@@ -40,6 +40,8 @@ I seguenti moduli costituiscono la logica algebrica e di calcolo condivisa da tu
 ### B. MODULI UI E VISTE (AMBITO MODIFICABILE PER LA GRAFICA)
 I seguenti moduli gestiscono l'interazione visiva, la resa grafica dei token e i layout:
 - `ui/main_window.py` / `ui/exercises_tab.py`
+- `ui/dialogo_anteprima.py` (finestra modale di anteprima e parametri)
+- `Impaginazione/opzioni_anteprima.py` (sola resa HTML: colonne, centratura, intestazioni)
 - `generatore grafico librerie.py` / `studio_espressioni.py`
 - `ui/styles/stile_moderno.qss`
 
@@ -189,3 +191,44 @@ Nota: `spin_termini`, `spin_prodotti` e `spin_max_den` sopravvivono esclusivamen
 | Sovrascrivi intera libreria | OFF | OFF | ON | ON |
 
 Quando la destinazione non è «Nuova libreria», `_popola_esercizi_da_libreria()` aggiorna il completamento automatico dei nomi esercizio usato da `edit_es_target`.
+
+---
+
+## 9. FINESTRA MODALE DI ANTEPRIMA E SIDEBAR PARAMETRI (AGGIORNAMENTO 2026-12-06)
+
+Le tre pagine principali delegano la configurazione a un'unica finestra modale: `ui/dialogo_anteprima.py::DialogoAnteprima`. La classe è condivisa da «Genera verifiche», «Verifiche per livelli» e «Raccolte Esercizi PDF»; i motori di calcolo e di impaginazione non vengono modificati.
+
+### A. Struttura a due colonne
+
+| Zona | Contenuto | Quota |
+| :--- | :--- | :--- |
+| Colonna sinistra | `QWebEngineView` con l'output reale del motore, formato A4 portrait | 65-70% |
+| Colonna destra | `QScrollArea` con la sidebar dei parametri | 30-35% |
+| Riga finale | `[ ✕ Annulla ]` e `[ 🖨️ CONFERMA E GENERA PDF FINALE ]` | intera larghezza |
+
+La finestra è modale (`QDialog.exec()`). L'anteprima viene ricostruita con un debounce di 350 ms quando cambia un parametro; durante la stampa la modale viene nascosta per non bloccare i dialoghi del motore (personalizzazione, spazio, esito) e viene riaperta solo in caso di errore.
+
+### B. Controlli spostati dalle pagine principali
+
+| Sezione della sidebar | Controlli | Visibile per |
+| :--- | :--- | :--- |
+| Identificazione e quantità | Nome file, N. verifiche, N. semplificate, conteggio automatico dalla classe | Verifiche (per le batterie resta il solo Nome file) |
+| Tipografia e formato | Dimensione font, Formato pagina, Tipo font, Mescola esercizi | Verifiche e batterie (Mescola solo verifiche) |
+| Tipo impaginazione | `Normale`, `Centrata`, `Ottimizzata (2 colonne affiancate)` | Tutte |
+| Alunni e classe | `NamesSelector` / `NamesSelectorGenera`: Nominativi, Classe, Assegnazione | Solo verifiche |
+
+Le pagine principali conservano esclusivamente elenco, composizione e pulsante blu «Genera verifica» / «Genera esercizi» / «Genera verifiche»: il pulsante apre la modale e non genera più direttamente.
+
+### C. Collegamento ai motori esistenti
+
+- `Impaginazione/layout_anteprima.py::genera_anteprima_verifica_modale()` riusa `_inizio_html`, `_riga_esercizio` e `_divis` di `core/motore_verifica.py`; non ridefinisce il calcolo.
+- `Impaginazione/opzioni_anteprima.py::applica_opzioni_output()` è una trasformazione pura dell'HTML già generato: aggiunge solo CSS (centratura, due colonne) e normalizza l'intestazione «SVOLGIMENTI E SOLUZIONI» su una riga dedicata.
+- `Impaginazione/generatore_pdf.py` accetta un hook opzionale `trasformazione_html` in `genera_pdf_verifiche()` e `salva_html_verifiche()`; senza hook il comportamento storico è invariato.
+- `services/esercizi.py` accetta `tipo_impaginazione` in `genera_html_raccolta()`, `genera_pdf_raccolta()`, `prepara_raccolta()` e `genera_raccolta_pdf()`; il default `None`/`normale` mantiene l'output storico.
+
+### D. Regole di intestazione dell'anteprima
+
+- Nessun titolo ridondante: niente «VERIFICA DI MATEMATICA» o frasi introduttive; gli esercizi iniziano direttamente da `1)`.
+- Solo in modalità classe compare il nome dell'alunno («per nome») oppure «Verifica N» («numerazione crescente»).
+- La dicitura «SVOLGIMENTI E SOLUZIONI» è sempre un blocco su riga dedicata (`h1`/`div`), mai inline con gli esercizi.
+- La modalità «Ottimizzata» usa `column-count: 2` con `break-inside: avoid` sui blocchi: due esercizi affiancati quando lo spazio lo consente.

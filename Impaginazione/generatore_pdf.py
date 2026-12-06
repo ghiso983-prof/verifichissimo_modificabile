@@ -330,8 +330,14 @@ def genera_pdf_verifiche(
     configurazione: ConfigurazioneGenerazione,
     cartella_output: Path | None = None,
     sovrascrivi: bool = False,
+    trasformazione_html=None,
 ) -> list[Path]:
-    """Genera un unico PDF con tutte le verifiche create."""
+    """Genera un unico PDF con tutte le verifiche create.
+
+    ``trasformazione_html`` è un hook opzionale: riceve l'HTML già impaginato
+    dal motore e ne restituisce una versione con le sole opzioni di resa
+    (impaginazione a colonne, centratura). Il motore non viene modificato.
+    """
     if not verifiche:
         raise ValueError("Nessuna verifica disponibile per generare i PDF.")
 
@@ -349,6 +355,8 @@ def genera_pdf_verifiche(
         destinazione = _risolvi_percorso_univoco(destinazione)
 
     html_codice = _costruisci_html_unico_pdf(verifiche, base_nome, configurazione)
+    if trasformazione_html is not None:
+        html_codice = trasformazione_html(html_codice)
     if browser_exe:
         # I file temporanei della conversione restano dentro l'installazione.
         with tempfile.TemporaryDirectory(dir=str(TEMP_DIR)) as td:
@@ -560,6 +568,7 @@ def salva_html_verifiche(
     configurazione: ConfigurazioneGenerazione,
     cartella_output: Path | None = None,
     nome_file: str | None = None,
+    trasformazione_html=None,
 ) -> Path:
     """Salva l'HTML stampabile delle verifiche, intestazioni incluse.
 
@@ -572,8 +581,8 @@ def salva_html_verifiche(
     cartella.mkdir(parents=True, exist_ok=True)
     base_nome = (configurazione.nome_verifica or "verifica").strip()
     percorso = cartella / (nome_file or f"{base_nome}_verifiche.html")
-    percorso.write_text(
-        _costruisci_html_unico_pdf(verifiche, base_nome, configurazione),
-        encoding="utf-8",
-    )
+    codice = _costruisci_html_unico_pdf(verifiche, base_nome, configurazione)
+    if trasformazione_html is not None:
+        codice = trasformazione_html(codice)
+    percorso.write_text(codice, encoding="utf-8")
     return percorso

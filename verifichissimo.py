@@ -112,10 +112,11 @@ def avvia(check_only: bool = False) -> int:
         for nome in (
             "core.paths", "services.services", "services.generazione",
             "Configurazione.compositore", "Configurazione.modelli",
-            "Impaginazione.generatore_pdf", "metodi", "core.motore_verifica",
+            "Impaginazione.generatore_pdf", "Impaginazione.opzioni_anteprima",
+            "metodi", "core.motore_verifica",
             "services.esercizi", "ui.esercizi_pdf_tab",
-            "ui.studio_espressioni_tab", "ui.main_window",
-            "Motore", "Frazioni", "Grafica",
+            "ui.dialogo_anteprima", "ui.studio_espressioni_tab",
+            "ui.main_window", "Motore", "Frazioni", "Grafica",
         ):
             try:
                 modulo = importlib.import_module(nome)

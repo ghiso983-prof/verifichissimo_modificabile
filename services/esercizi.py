@@ -21,6 +21,7 @@ from Impaginazione.generatore_pdf import (
     _risolvi_percorso_univoco,
     _trova_eseguibile_browser,
 )
+from Impaginazione.opzioni_anteprima import applica_opzioni_output
 from core.paths import TEMP_DIR
 from core.motore_esercizi import genera_raccolta_da_dati
 
@@ -181,8 +182,15 @@ def genera_html_raccolta(
     esercizi: list[DatoEsercizioGenerato],
     font_size: int = 20,
     formato_pagina: str = "A4",
+    tipo_impaginazione: str | None = None,
+    font_family: str | None = None,
 ) -> str:
-    """Produce l'HTML storico della raccolta, con il formato pagina richiesto."""
+    """Produce l'HTML storico della raccolta, con il formato pagina richiesto.
+
+    ``tipo_impaginazione`` è opzionale: quando indicato applica le sole
+    opzioni di resa (normale, centrata, ottimizzata a due colonne) senza
+    modificare il motore ``core.motore_esercizi``.
+    """
     if not esercizi:
         raise ValueError("Nessun esercizio generato disponibile.")
 
@@ -202,6 +210,12 @@ def genera_html_raccolta(
         "\n@media print { html, body { margin: 0 !important; padding: 0 !important; } }"
     )
     codice = codice.replace("</style>", f"{regole_stampa}\n</style>", 1)
+    if tipo_impaginazione is not None or font_family:
+        codice = applica_opzioni_output(
+            codice,
+            tipo_impaginazione or "normale",
+            font_family=font_family,
+        )
     return codice
 
 
@@ -257,6 +271,8 @@ def genera_pdf_raccolta(
     nome_file: str = NOME_FILE_PDF,
     browser_exe: str | None = None,
     analisi: AnalisiImpaginazioneEsercizi | None = None,
+    tipo_impaginazione: str | None = None,
+    font_family: str | None = None,
 ) -> Path:
     """Genera l'unico PDF della raccolta, senza sovrascrivere file esistenti."""
     analisi = analisi or analizza_impaginazione(
@@ -270,7 +286,9 @@ def genera_pdf_raccolta(
     cartella = Path(cartella_output)
     cartella.mkdir(parents=True, exist_ok=True)
     destinazione = _risolvi_percorso_univoco(cartella / nome_file)
-    codice_html = genera_html_raccolta(esercizi, font_size, formato_pagina)
+    codice_html = genera_html_raccolta(
+        esercizi, font_size, formato_pagina, tipo_impaginazione, font_family
+    )
     return converte_html_in_pdf(codice_html, destinazione, browser_exe)
 
 
@@ -283,12 +301,16 @@ class RaccoltaPreparata:
     html: str
     font_size: int
     formato_pagina: str
+    tipo_impaginazione: str = "normale"
+    font_family: str | None = None
 
 
 def prepara_raccolta(
     selezioni: list[SelezioneEsercizio],
     font_size: int = 20,
     formato_pagina: str = "A4",
+    tipo_impaginazione: str = "normale",
+    font_family: str | None = None,
 ) -> RaccoltaPreparata:
     """Genera gli esercizi, verifica i margini e prepara l'anteprima HTML.
 
@@ -304,9 +326,17 @@ def prepara_raccolta(
     return RaccoltaPreparata(
         esercizi=esercizi,
         analisi=analisi,
-        html=genera_html_raccolta(esercizi, font_size, formato_pagina),
+        html=genera_html_raccolta(
+            esercizi,
+            font_size,
+            formato_pagina,
+            tipo_impaginazione,
+            font_family,
+        ),
         font_size=font_size,
         formato_pagina=formato_pagina,
+        tipo_impaginazione=tipo_impaginazione,
+        font_family=font_family,
     )
 
 
@@ -325,4 +355,6 @@ def genera_raccolta_pdf(
         nome_file,
         browser_exe,
         raccolta.analisi,
+        raccolta.tipo_impaginazione,
+        raccolta.font_family,
     )

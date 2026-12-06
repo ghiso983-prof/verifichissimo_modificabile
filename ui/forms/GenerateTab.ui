@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <ui version="4.0">
  <class>GenerateTab</class>
  <widget class="QWidget" name="QWidget_1">
@@ -254,7 +254,7 @@
           </sizepolicy>
          </property>
          <property name="title">
-          <string>Composizione e parametri</string>
+          <string>Composizione</string>
          </property>
          <layout class="QVBoxLayout" name="inner_destra">
           <property name="spacing">
@@ -286,235 +286,6 @@
             </property>
            </widget>
           </item>
-          <item>
-           <layout class="QHBoxLayout" name="campi_testuali">
-            <property name="spacing">
-             <number>6</number>
-            </property>
-            <item>
-             <layout class="QVBoxLayout" name="campo_nome">
-              <item>
-               <widget class="QLabel" name="QLabel_2">
-                <property name="text">
-                 <string>Nome</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLineEdit" name="name">
-                <property name="maximumSize">
-                 <size>
-                  <width>120</width>
-                  <height>16777215</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>verifica</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <layout class="QVBoxLayout" name="campo_versioni">
-              <item>
-               <widget class="QLabel" name="QLabel_3">
-                <property name="text">
-                 <string>Numero verifiche</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QSpinBox" name="versions">
-                <property name="maximumSize">
-                 <size>
-                  <width>90</width>
-                  <height>16777215</height>
-                 </size>
-                </property>
-                <property name="minimum">
-                 <number>0</number>
-                </property>
-                <property name="maximum">
-                 <number>1000</number>
-                </property>
-                <property name="value">
-                 <number>28</number>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <layout class="QVBoxLayout" name="campo_semplificate">
-              <item>
-               <widget class="QLabel" name="QLabel_4">
-                <property name="text">
-                 <string>Verifiche semplificate</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QSpinBox" name="semplificate">
-                <property name="maximumSize">
-                 <size>
-                  <width>90</width>
-                  <height>16777215</height>
-                 </size>
-                </property>
-                <property name="minimum">
-                 <number>0</number>
-                </property>
-                <property name="maximum">
-                 <number>1000</number>
-                </property>
-                <property name="value">
-                 <number>0</number>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-           </layout>
-          </item>
-          <item>
-           <widget class="QLabel" name="conteggio_classe">
-            <property name="text">
-             <string>Inserimento manuale</string>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <layout class="QHBoxLayout" name="formattazione">
-            <property name="spacing">
-             <number>6</number>
-            </property>
-            <item>
-             <layout class="QVBoxLayout" name="campo_font_size">
-              <item>
-               <widget class="QLabel" name="QLabel_5">
-                <property name="text">
-                 <string>Dimensione carattere</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QSpinBox" name="font_size">
-                <property name="maximumSize">
-                 <size>
-                  <width>70</width>
-                  <height>16777215</height>
-                 </size>
-                </property>
-                <property name="minimum">
-                 <number>8</number>
-                </property>
-                <property name="maximum">
-                 <number>72</number>
-                </property>
-                <property name="value">
-                 <number>20</number>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <layout class="QVBoxLayout" name="campo_formato">
-              <item>
-               <widget class="QLabel" name="QLabel_6">
-                <property name="text">
-                 <string>Formato pagina</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QComboBox" name="format">
-                <property name="maximumSize">
-                 <size>
-                  <width>90</width>
-                  <height>16777215</height>
-                 </size>
-                </property>
-                <item>
-                 <property name="text">
-                  <string>A4</string>
-                 </property>
-                </item>
-                <item>
-                 <property name="text">
-                  <string>Letter</string>
-                 </property>
-                </item>
-                <item>
-                 <property name="text">
-                  <string>Legal</string>
-                 </property>
-                </item>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <layout class="QVBoxLayout" name="campo_carattere">
-              <item>
-               <widget class="QLabel" name="etichetta_carattere">
-                <property name="text">
-                 <string>Carattere</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QComboBox" name="font_family">
-                <property name="maximumSize">
-                 <size>
-                  <width>90</width>
-                  <height>16777215</height>
-                 </size>
-                </property>
-                <item>
-                 <property name="text">
-                  <string>Segoe UI</string>
-                 </property>
-                </item>
-                <item>
-                 <property name="text">
-                  <string>Arial</string>
-                 </property>
-                </item>
-                <item>
-                 <property name="text">
-                  <string>Times New Roman</string>
-                 </property>
-                </item>
-                <item>
-                 <property name="text">
-                  <string>Calibri</string>
-                 </property>
-                </item>
-               </widget>
-              </item>
-             </layout>
-            </item>
-           </layout>
-          </item>
-          <item>
-           <widget class="QCheckBox" name="shuffle">
-            <property name="text">
-             <string>Mescola esercizi</string>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QLabel" name="QLabel_7">
-            <property name="text">
-             <string>Nominativi (clicca un esercizio per l'anteprima)</string>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="NamesSelectorGenera" name="names"/>
-          </item>
          </layout>
         </widget>
        </item>
@@ -541,6 +312,6 @@
    <header>ui.disposizione_finestre</header>
   </customwidget>
  </customwidgets>
- <resources/>
- <connections/>
+ <resources />
+ <connections />
 </ui>

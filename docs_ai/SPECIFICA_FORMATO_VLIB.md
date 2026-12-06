@@ -190,3 +190,9 @@ L'oggetto restituito da `crea_esercizio` (o un dizionario formattato) deve compr
    ```bash
    python verifichissimo.py --check
    ```
+
+---
+
+## 5. Nota di allineamento (2026-12-06)
+
+La finestra modale di anteprima (`ui/dialogo_anteprima.py`) è un livello di sola interfaccia: non introduce nuove direttive, non modifica la grammatica `.vlib` e non altera il contratto di `def genera(dati)`. Gli esercizi mostrati nell'anteprima vengono eseguiti con lo stesso `EsecutoreLibrerieVlb` descritto in questo documento. Le opzioni di resa (centratura, due colonne, intestazioni) sono applicate esclusivamente all'HTML già generato da `Impaginazione/opzioni_anteprima.py`, mai al codice delle librerie o ai loro `DATI`.

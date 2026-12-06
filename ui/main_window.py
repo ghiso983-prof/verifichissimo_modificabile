@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
@@ -10,7 +11,6 @@ from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
-    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -44,8 +44,13 @@ from Configurazione.compositore import CompositoreVerifiche
 from Configurazione.librerie_vlib import genera_contesto_ai
 from Configurazione.modelli import AssegnazioneVerifica, ConfigurazioneGenerazione, InfoEsercizio
 from Impaginazione.generatore_pdf import genera_pdf_verifiche, salva_html_verifiche
-from Impaginazione.layout_anteprima import genera_anteprima_esercizio
+from Impaginazione.layout_anteprima import (
+    genera_anteprima_esercizio,
+    genera_anteprima_messaggio,
+    genera_anteprima_verifica_modale,
+)
 from Impaginazione.layout_soluzioni import genera_file_soluzioni_html
+from Impaginazione.opzioni_anteprima import applica_opzioni_output
 from Impaginazione.riepilogo_facilitati import genera_pdf_riepilogo
 from core.paths import BACKUP_DIR, CLASSI, LIBRERIE, MISURE_FILE, ROOT
 from layout.adattamento_gui import (
@@ -65,6 +70,7 @@ from services.services import V2Services
 from ui.anteprima_hover import crea_anteprima, posiziona_anteprima
 from ui.classes_tab import ClassesTab
 from ui.costruttori_interfaccia import costruisci_pagine
+from ui.dialogo_anteprima import DialogoAnteprima
 from ui.disposizione_finestre import compatta_form
 from ui.facilitation_dialog import PersonalizzazioneVerificheDialog
 from services.livelli import (
@@ -77,8 +83,6 @@ from ui.widgets import (
     ElementoComposizioneRiga,
     EsercizioRiga,
     GroupBox,
-    NamesSelector,
-    NamesSelectorGenera,
     OutputSelector,
 )
 
@@ -167,13 +171,21 @@ def esporta(
     verifiche: list,
     cfg: ConfigurazioneGenerazione,
     assegnazioni: list[AssegnazioneVerifica] | None = None,
+    tipo_impaginazione: str = "normale",
 ) -> None:
     output = services.cartella_output()
     valida, errore = services.valida_cartella_output()
     if not valida:
         raise ValueError(errore)
-    pdfs = genera_pdf_verifiche(verifiche, cfg, output, False)
-    html = salva_html_verifiche(verifiche, cfg, output)
+    trasforma = lambda codice: applica_opzioni_output(  # noqa: E731
+        codice, tipo_impaginazione
+    )
+    pdfs = genera_pdf_verifiche(
+        verifiche, cfg, output, False, trasformazione_html=trasforma
+    )
+    html = salva_html_verifiche(
+        verifiche, cfg, output, trasformazione_html=trasforma
+    )
     soluzioni = genera_file_soluzioni_html(
         verifiche, cfg.nome_verifica, output / f"soluzioni_{cfg.nome_verifica}.html"
     )
@@ -217,41 +229,37 @@ class GenerateTab(QWidget):
         self.description = w(self, "description", QLabel)
         self.posizione_alternativa = w(self, "posizione_alternativa", QComboBox)
         self.composition = w(self, "composition", QListWidget)
-        self.name = w(self, "name", QLineEdit)
-        self.versions = w(self, "versions", QSpinBox)
-        self.semplificate = w(self, "semplificate", QSpinBox)
-        self.conteggio_classe = w(self, "conteggio_classe", QLabel)
-        self.font_size = w(self, "font_size", QSpinBox)
-        self.format = w(self, "format", QComboBox)
-        self.font_family = w(self, "font_family", QComboBox)
-        self.shuffle = w(self, "shuffle", QCheckBox)
-        self.names = w(self, "names", NamesSelectorGenera)
-        self.names.services = services
         self._righe_composizione: dict[int, ElementoComposizioneRiga] = {}
+
+        # Tutti i parametri di configurazione vivono nella finestra modale:
+        # la pagina principale conserva soltanto la composizione.
+        self.dialogo_anteprima = DialogoAnteprima(
+            self, services, modalita="verifica", tipo_nomi="genera"
+        )
+        self.name = self.dialogo_anteprima.nome_file
+        self.versions = self.dialogo_anteprima.versions
+        self.semplificate = self.dialogo_anteprima.semplificate
+        self.conteggio_classe = self.dialogo_anteprima.conteggio_classe
+        self.font_size = self.dialogo_anteprima.font_size
+        self.format = self.dialogo_anteprima.format
+        self.font_family = self.dialogo_anteprima.font_family
+        self.shuffle = self.dialogo_anteprima.shuffle
+        self.names = self.dialogo_anteprima.names
+        self.name.setText("verifica")
 
         if self.materia.count() == 0:
             self.materia.addItems(["Matematica", "Fisica"])
-        if self.format.count() == 0:
-            self.format.addItems(["A4", "Letter", "Legal"])
-        if self.font_family.count() == 0:
-            self.font_family.addItems(
-                ["Segoe UI", "Arial", "Times New Roman", "Calibri"]
-            )
         self.exercise_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.exercise_list.clear()
         self.composition.clear()
         self.description.setText("Descrizione: -")
-        self.posizione_alternativa.setToolTip("Posizione di destinazione di Aggiungi alternative")
-        self.versions.setRange(0, 1000)
-        self.versions.setValue(28)
-        self.semplificate.setRange(0, 1000)
-        self.semplificate.setValue(0)
-        self.font_size.setRange(8, 72)
-        self.font_size.setValue(20)
+        self.posizione_alternativa.setToolTip(
+            "Posizione di destinazione di Aggiungi alternative"
+        )
 
         genera = w(self, "genera", QPushButton)
         genera.setProperty("primary", True)
-        genera.clicked.connect(self.generate)
+        genera.clicked.connect(self.apri_anteprima)
         w(self, "svuota", QPushButton).clicked.connect(self.clear_composition)
         splitter = w(self, "splitter", QSplitter)
         # Il .ui usa lo SplitterProporzionale dell'originale: la quota 40/60
@@ -278,22 +286,87 @@ class GenerateTab(QWidget):
         self.exercise_list.itemEntered.connect(self.mostra_anteprima_esercizio)
         self.names.modalitaChanged.connect(self.sincronizza_con_classe)
         self.names.classeChanged.connect(self.sincronizza_con_classe)
+        self.dialogo_anteprima.anteprimaRichiesta.connect(
+            self._aggiorna_anteprima_modale
+        )
+        self.dialogo_anteprima.confermaRichiesta.connect(self._conferma_modale)
         self.update_libraries()
         self.sincronizza_con_classe()
         self.refresh_composition()
-        combo_compatte = (
-            self.format,
-            self.font_family,
-            self.names.sorgente,
-            self.names.classe,
-            self.names.assegnazione,
+        compatta_form(self.dialogo_anteprima)
+
+    def apri_anteprima(self) -> None:
+        """Apre la finestra modale di anteprima e parametri."""
+        self._chiudi_anteprima_hover()
+        self.dialogo_anteprima.apri()
+
+    def _anteprima_modale_html(self) -> str:
+        """HTML di anteprima: una sola verifica, con le stesse funzioni del motore."""
+        try:
+            if not self.compositore.elementi:
+                return genera_anteprima_messaggio(
+                    "Aggiungi almeno un esercizio alla composizione."
+                )
+            cfg = self.configuration()
+            assegnazioni = self.assegnazioni()
+            if not assegnazioni:
+                return genera_anteprima_messaggio(
+                    "Nessuna verifica da generare."
+                )
+            prima = assegnazioni[0]
+            verifiche = genera_verifiche_da_assegnazioni(
+                self.compositore,
+                replace(cfg, numero_versioni=1),
+                [prima],
+                {},
+                self.services,
+                tipo_assegnazione=self.names.modalita_assegnazione(),
+            )
+            if not verifiche:
+                return genera_anteprima_messaggio(
+                    "Anteprima non disponibile."
+                )
+            verifica = verifiche[0]
+            classe = self.names.modalita() == "classe"
+            titolo = ""
+            if classe:
+                if (
+                    self.names.modalita_assegnazione() == "per nome"
+                    and prima.nome
+                ):
+                    titolo = prima.nome
+                else:
+                    titolo = f"Verifica {prima.numero_verifica}"
+            return genera_anteprima_verifica_modale(
+                verifica,
+                font_size=cfg.font_size,
+                tipo_impaginazione=self.dialogo_anteprima.tipo_impaginazione(),
+                mostra_intestazione=classe,
+                titolo=titolo,
+                font_family=cfg.font_family,
+            )
+        except Exception as exc:  # l'anteprima non deve bloccare la finestra
+            return genera_anteprima_messaggio(
+                f"Anteprima non disponibile: {exc}"
+            )
+
+    def _aggiorna_anteprima_modale(self) -> None:
+        self.dialogo_anteprima.imposta_anteprima(
+            self._anteprima_modale_html()
         )
-        politiche = {combo: combo.sizePolicy() for combo in combo_compatte}
-        compatta_form(self)
-        # compatta_form rende tutte le combo Ignored in orizzontale: le combo
-        # compatte devono conservare la larghezza impostata nel file .ui.
-        for combo, politica in politiche.items():
-            combo.setSizePolicy(politica)
+
+    def _conferma_modale(self) -> None:
+        # La modale viene nascosta durante la generazione: i dialoghi del
+        # motore (personalizzazione, spazio, esito) non devono essere bloccati.
+        dialogo = self.dialogo_anteprima
+        dialogo.hide()
+        try:
+            riuscito = self.generate()
+        finally:
+            if not riuscito:
+                dialogo.show()
+        if riuscito:
+            dialogo.accept()
 
     def sincronizza_con_classe(self) -> None:
         """In modalità classe i conteggi sono automatici e non modificabili."""
@@ -773,17 +846,27 @@ class GenerateTab(QWidget):
         except Exception as exc:
             QMessageBox.critical(self, "Generazione", str(exc))
 
-    def generate(self) -> None:
+    def generate(self) -> bool:
+        """Genera ed esporta le verifiche; True se l'operazione è riuscita."""
         try:
             cfg = self.configuration()
             verifiche = self.genera_verifiche(cfg)
             if verifiche is None:
-                return
+                return False
             if not conferma_spazio(self, verifiche, cfg):
-                return
-            esporta(self, self.services, verifiche, cfg, self.ultime_assegnazioni)
+                return False
+            esporta(
+                self,
+                self.services,
+                verifiche,
+                cfg,
+                self.ultime_assegnazioni,
+                self.dialogo_anteprima.tipo_impaginazione(),
+            )
+            return True
         except Exception as exc:
             QMessageBox.critical(self, "Generazione", str(exc))
+            return False
 
 
 class LevelsTab(QWidget):
@@ -809,33 +892,29 @@ class LevelsTab(QWidget):
         self.quantita = w(self, "quantita", QSpinBox)
         self.cartella = self.materia  # nome usato nelle istruzioni
         self.contenitore_posizioni = self.findChild(QLayout, "layout")
-        self.name = w(self, "name", QLineEdit)
-        self.versions = w(self, "versions", QSpinBox)
-        self.semplificate = w(self, "semplificate", QSpinBox)
-        self.conteggio_classe = w(self, "conteggio_classe", QLabel)
-        self.font_size = w(self, "font_size", QSpinBox)
+
+        # I parametri di configurazione sono nella finestra modale: la pagina
+        # conserva selezione del livello, elenco aggiunto e composizione.
+        self.dialogo_anteprima = DialogoAnteprima(
+            self, services, modalita="verifica", tipo_nomi="livelli"
+        )
+        self.name = self.dialogo_anteprima.nome_file
+        self.versions = self.dialogo_anteprima.versions
+        self.semplificate = self.dialogo_anteprima.semplificate
+        self.conteggio_classe = self.dialogo_anteprima.conteggio_classe
+        self.font_size = self.dialogo_anteprima.font_size
         self.font = self.font_size  # compatibilità con il vecchio attributo
-        self.format = w(self, "format", QComboBox)
-        # Selettore del carattere: presente come nella pagina «Genera verifiche»,
-        # ma per ora senza collegamenti funzionali.
-        self.font_family = w(self, "font_family", QComboBox)
-        self.shuffle = w(self, "shuffle", QCheckBox)
-        self.names = w(self, "names", NamesSelector)
-        self.names.services = services
+        self.format = self.dialogo_anteprima.format
+        self.font_family = self.dialogo_anteprima.font_family
+        self.shuffle = self.dialogo_anteprima.shuffle
+        self.names = self.dialogo_anteprima.names
+        self.name.setText("verifica_livelli")
 
         if self.materia.count() == 0:
             self.materia.addItems(["Matematica", "Fisica"])
-        if self.format.count() == 0:
-            self.format.addItems(["A4", "Letter", "Legal"])
         self.livello.clear()
         self.quantita.setRange(1, 1000)
         self.quantita.setValue(1)
-        self.versions.setRange(0, 1000)
-        self.versions.setValue(28)
-        self.semplificate.setRange(0, 1000)
-        self.semplificate.setValue(0)
-        self.font_size.setRange(8, 72)
-        self.font_size.setValue(20)
         self.contenitore_posizioni.setAlignment(Qt.AlignTop)
         self.contenitore_posizioni.setContentsMargins(4, 4, 4, 4)
 
@@ -843,7 +922,7 @@ class LevelsTab(QWidget):
         aggiungi.setProperty("primary", True)
         genera = w(self, "genera", QPushButton)
         genera.setProperty("primary", True)
-        genera.clicked.connect(self.generate)
+        genera.clicked.connect(self.apri_anteprima)
         splitter = w(self, "splitter", QSplitter)
         # Con il tema applicato la pagina «Genera verifiche» lascia circa il
         # 36% della larghezza alla colonna sinistra: usare la stessa quota fa
@@ -859,21 +938,87 @@ class LevelsTab(QWidget):
         aggiungi.clicked.connect(self.aggiungi_gruppo)
         self.names.modalitaChanged.connect(self.sincronizza_con_classe)
         self.names.classeChanged.connect(self.sincronizza_con_classe)
+        self.dialogo_anteprima.anteprimaRichiesta.connect(
+            self._aggiorna_anteprima_modale
+        )
+        self.dialogo_anteprima.confermaRichiesta.connect(self._conferma_modale)
         self._carica_librerie()
         self.sincronizza_con_classe()
-        combo_compatte = (
-            self.format,
-            self.font_family,
-            self.names.sorgente,
-            self.names.classe,
-            self.names.assegnazione,
+        compatta_form(self.dialogo_anteprima)
+
+    def apri_anteprima(self) -> None:
+        """Apre la finestra modale di anteprima e parametri."""
+        self._chiudi_anteprima_hover()
+        self.dialogo_anteprima.apri()
+
+    def _anteprima_modale_html(self) -> str:
+        """HTML di anteprima: una sola verifica generata dal compositore livelli."""
+        try:
+            compositore = self.compositore()
+            if not compositore.elementi:
+                return genera_anteprima_messaggio(
+                    "Aggiungi almeno un livello con esercizi verdi."
+                )
+            cfg = self.configuration()
+            assegnazioni = self.assegnazioni()
+            if not assegnazioni:
+                return genera_anteprima_messaggio(
+                    "Nessuna verifica da generare."
+                )
+            prima = assegnazioni[0]
+            verifiche = genera_verifiche_da_assegnazioni(
+                compositore,
+                replace(cfg, numero_versioni=1),
+                [prima],
+                {},
+                self.services,
+                tipo_assegnazione=self.names.modalita_assegnazione(),
+            )
+            if not verifiche:
+                return genera_anteprima_messaggio(
+                    "Anteprima non disponibile."
+                )
+            verifica = verifiche[0]
+            classe = self.names.modalita() == "classe"
+            titolo = ""
+            if classe:
+                if (
+                    self.names.modalita_assegnazione() == "per nome"
+                    and prima.nome
+                ):
+                    titolo = prima.nome
+                else:
+                    titolo = f"Verifica {prima.numero_verifica}"
+            return genera_anteprima_verifica_modale(
+                verifica,
+                font_size=cfg.font_size,
+                tipo_impaginazione=self.dialogo_anteprima.tipo_impaginazione(),
+                mostra_intestazione=classe,
+                titolo=titolo,
+                font_family=cfg.font_family,
+            )
+        except Exception as exc:  # l'anteprima non deve bloccare la finestra
+            return genera_anteprima_messaggio(
+                f"Anteprima non disponibile: {exc}"
+            )
+
+    def _aggiorna_anteprima_modale(self) -> None:
+        self.dialogo_anteprima.imposta_anteprima(
+            self._anteprima_modale_html()
         )
-        politiche = {combo: combo.sizePolicy() for combo in combo_compatte}
-        compatta_form(self)
-        # Come nella pagina «Genera verifiche», le combo compatte conservano
-        # la larghezza impostata nel file .ui.
-        for combo, politica in politiche.items():
-            combo.setSizePolicy(politica)
+
+    def _conferma_modale(self) -> None:
+        # La modale viene nascosta durante la generazione: i dialoghi del
+        # motore (personalizzazione, spazio, esito) non devono essere bloccati.
+        dialogo = self.dialogo_anteprima
+        dialogo.hide()
+        try:
+            riuscito = self.generate()
+        finally:
+            if not riuscito:
+                dialogo.show()
+        if riuscito:
+            dialogo.accept()
 
     def _libreria_corrente(self):
         nome = self.library.currentText()
@@ -1182,7 +1327,8 @@ class LevelsTab(QWidget):
         self.ultime_assegnazioni = assegnazioni
         return verifiche
 
-    def generate(self) -> None:
+    def generate(self) -> bool:
+        """Genera ed esporta le verifiche; True se l'operazione è riuscita."""
         try:
             errori = [
                 f"{widget.title()}: {widget.errore()}"
@@ -1191,18 +1337,28 @@ class LevelsTab(QWidget):
             ]
             if errori:
                 QMessageBox.warning(self, "Livelli", "\n".join(errori))
-                return
+                return False
             cfg = self.configuration()
             verifiche = self.genera_verifiche(cfg)
             if verifiche is None:
-                return
+                return False
             if not conferma_spazio(self, verifiche, cfg):
-                return
-            esporta(self, self.services, verifiche, cfg, self.ultime_assegnazioni)
+                return False
+            esporta(
+                self,
+                self.services,
+                verifiche,
+                cfg,
+                self.ultime_assegnazioni,
+                self.dialogo_anteprima.tipo_impaginazione(),
+            )
+            return True
         except ValueError as exc:
             QMessageBox.warning(self, "Verifiche per livelli", str(exc))
+            return False
         except Exception as exc:
             QMessageBox.critical(self, "Generazione", str(exc))
+            return False
 
 class TestLibraryTab(QWidget):
     def __init__(self, services: V2Services) -> None:

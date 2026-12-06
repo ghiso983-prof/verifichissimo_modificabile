@@ -381,6 +381,62 @@ def esempio_deterministico(
     return dato
 
 
+def genera_anteprima_messaggio(messaggio: str, font_size: int = 16) -> str:
+    """Pagina minimale usata dalla modale quando l'anteprima non è disponibile."""
+    return (
+        _intestazione_html(font_size)
+        + "<div class='pagi'>"
+        + f"<p>{html.escape(str(messaggio))}</p>"
+        + "</div></body></html>"
+    )
+
+
+def genera_anteprima_verifica_modale(
+    verifica: VerificaGenerata,
+    font_size: int = 20,
+    tipo_impaginazione: str = "normale",
+    mostra_intestazione: bool = False,
+    titolo: str = "",
+    font_family: str = "Segoe UI",
+) -> str:
+    """Anteprima della verifica per la finestra modale.
+
+    Riusa le stesse funzioni di ``core.motore_verifica`` senza modificarle.
+    Senza intestazione gli esercizi iniziano direttamente dal punto 1); in
+    modalità classe viene mostrato il nome dell'alunno o «Verifica N».
+    """
+    from core.motore_verifica import _divis, _inizio_html, _riga_esercizio
+    from Impaginazione.opzioni_anteprima import applica_opzioni_output
+
+    parti = [
+        _inizio_html(font_size, font_family=font_family),
+        "<div class='pagi'>",
+    ]
+    if mostra_intestazione:
+        testo = str(titolo or "").strip() or (
+            f"Verifica {verifica.numero_versione}"
+        )
+        parti.append(
+            "<div class='intestazione-anteprima'>"
+            f"{html.escape(testo)}"
+            "</div><br>"
+        )
+    parti.append("<div class='esercizi-anteprima'>")
+    for esercizio in verifica.esercizi:
+        riga = _riga_esercizio(
+            esercizio.numero_esercizio,
+            normalizza_matematica_html(esercizio.testo),
+            esercizio.punteggio,
+        )
+        parti.append(_divis(riga + " </br>"))
+    parti.append("</div></div></body></html>")
+    return applica_opzioni_output(
+        "".join(parti),
+        tipo_impaginazione,
+        normalizza_intestazioni=False,
+    )
+
+
 def genera_anteprima_esercizio(
     esercizio: InfoEsercizio,
     punteggio: float = 2.0,

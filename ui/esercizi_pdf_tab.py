@@ -6,35 +6,38 @@ quantità e generazione del PDF ai servizi di ``services/esercizi.py``.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
-    QHBoxLayout,
     QInputDialog,
     QLabel,
-    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
     QPushButton,
-    QSpinBox,
     QSplitter,
-    QVBoxLayout,
     QWidget,
 )
 from shiboken6 import isValid
 
 from Configurazione.modelli import InfoEsercizio
-from Impaginazione.layout_anteprima import genera_anteprima_esercizio
+from Impaginazione.layout_anteprima import (
+    genera_anteprima_esercizio,
+    genera_anteprima_messaggio,
+)
 from services.esercizi import (
     RaccoltaPreparata,
     SelezioneEsercizio,
+    genera_html_raccolta,
     prepara_raccolta,
 )
 from services.services import V2Services
 from ui.anteprima_hover import crea_anteprima, posiziona_anteprima
+from ui.dialogo_anteprima import DialogoAnteprima
 from ui.disposizione_finestre import compatta_form
 from ui.ui_caricamento import carica_ui, w
 
@@ -51,6 +54,8 @@ class EserciziPdfTab(QWidget):
         self._anteprima_view: QWebEngineView | None = None
         self._anteprima_id: str | None = None
         self.ultima_anteprima = ""
+        self._firma_contenuto: tuple | None = None
+        self._firma_resa: tuple | None = None
 
         carica_ui(self, "ExercisesTab")
         self.materia = w(self, "materia", QComboBox)
@@ -59,15 +64,19 @@ class EserciziPdfTab(QWidget):
         self.exercise_list = w(self, "exercise_list", QListWidget)
         self.description = w(self, "description", QLabel)
         self.composition = w(self, "composition", QListWidget)
-        self.name = w(self, "name", QLineEdit)
-        self.font_size = w(self, "font_size", QSpinBox)
-        self.format = w(self, "format", QComboBox)
-        self.font_family = w(self, "font_family", QComboBox)
+
+        # I parametri tipografici vivono nella finestra modale di anteprima.
+        self.dialogo_anteprima = DialogoAnteprima(
+            self, services, modalita="esercizi"
+        )
+        self.name = self.dialogo_anteprima.nome_file
+        self.font_size = self.dialogo_anteprima.font_size
+        self.format = self.dialogo_anteprima.format
+        self.font_family = self.dialogo_anteprima.font_family
+        self.name.setText("esercizi")
 
         if self.materia.count() == 0:
             self.materia.addItems(["Matematica", "Fisica"])
-        self.font_size.setRange(8, 72)
-        self.font_size.setValue(20)
         self.exercise_list.setToolTip(
             "Doppio clic (o Invio) per aggiungere l'esercizio alla composizione."
         )
@@ -90,13 +99,14 @@ class EserciziPdfTab(QWidget):
         self.exercise_list.viewport().installEventFilter(self)
         self.composition.itemActivated.connect(self._modifica_quantita)
         w(self, "svuota", QPushButton).clicked.connect(self._svuota)
-        w(self, "genera", QPushButton).clicked.connect(self._genera)
-
-        combo_compatte = (self.format, self.font_family)
-        politiche = {combo: combo.sizePolicy() for combo in combo_compatte}
-        compatta_form(self)
-        for combo, politica in politiche.items():
-            combo.setSizePolicy(politica)
+        genera = w(self, "genera", QPushButton)
+        genera.setProperty("primary", True)
+        genera.clicked.connect(self.apri_anteprima)
+        self.dialogo_anteprima.anteprimaRichiesta.connect(
+            self._aggiorna_anteprima_modale
+        )
+        self.dialogo_anteprima.confermaRichiesta.connect(self._conferma_modale)
+        compatta_form(self.dialogo_anteprima)
 
         self._carica_librerie()
 
@@ -223,11 +233,84 @@ class EserciziPdfTab(QWidget):
         self._selezioni.clear()
         self.composition.clear()
         self._raccolta = None
+        self._firma_contenuto = None
+        self._firma_resa = None
 
     # ------------------------------------------------------------------
-    # Anteprima e generazione PDF
+    # Anteprima modale e generazione PDF
     # ------------------------------------------------------------------
-    def _genera(self) -> None:
+    def apri_anteprima(self) -> None:
+        """Apre la finestra modale con anteprima A4 e parametri."""
+        self.dialogo_anteprima.apri()
+
+    def _firma_contenuto_raccolta(self) -> tuple:
+        """Identifica gli esercizi: se non cambia, non vengono rigenerati."""
+        return (
+            self.font_size.value(),
+            self.format.currentText(),
+            tuple(
+                (selezione.esercizio.chiave_univoca, selezione.quantita)
+                for selezione in self._selezioni
+            ),
+        )
+
+    def _prepara_raccolta_corrente(self) -> RaccoltaPreparata:
+        contenuto = self._firma_contenuto_raccolta()
+        resa = (
+            self.font_family.currentText(),
+            self.dialogo_anteprima.tipo_impaginazione(),
+        )
+        if self._raccolta is not None and self._firma_contenuto == contenuto:
+            # Cambiare solo font o impaginazione non deve estrarre nuovi
+            # esercizi: si riusa la raccolta e si ricostruisce il solo HTML.
+            if self._firma_resa != resa:
+                html = genera_html_raccolta(
+                    self._raccolta.esercizi,
+                    self.font_size.value(),
+                    self.format.currentText(),
+                    resa[1],
+                    resa[0],
+                )
+                self._raccolta = replace(
+                    self._raccolta,
+                    html=html,
+                    tipo_impaginazione=resa[1],
+                    font_family=resa[0],
+                )
+                self._firma_resa = resa
+            return self._raccolta
+        raccolta = prepara_raccolta(
+            self._selezioni,
+            self.font_size.value(),
+            self.format.currentText(),
+            self.dialogo_anteprima.tipo_impaginazione(),
+            self.font_family.currentText(),
+        )
+        self._raccolta = raccolta
+        self._firma_contenuto = contenuto
+        self._firma_resa = resa
+        return raccolta
+
+    def _anteprima_modale_html(self) -> str:
+        if not self._selezioni:
+            return genera_anteprima_messaggio(
+                "Aggiungi almeno un esercizio alla composizione "
+                "(doppio clic sull'elenco a sinistra)."
+            )
+        try:
+            return self._prepara_raccolta_corrente().html
+        except Exception as exc:
+            self._raccolta = None
+            self._firma_contenuto = None
+            self._firma_resa = None
+            return genera_anteprima_messaggio(str(exc))
+
+    def _aggiorna_anteprima_modale(self) -> None:
+        self.dialogo_anteprima.imposta_anteprima(
+            self._anteprima_modale_html()
+        )
+
+    def _conferma_modale(self) -> None:
         if not self._selezioni:
             QMessageBox.information(
                 self,
@@ -237,41 +320,25 @@ class EserciziPdfTab(QWidget):
             )
             return
         try:
-            raccolta = prepara_raccolta(
-                self._selezioni,
-                self.font_size.value(),
-                self.format.currentText(),
-            )
+            self._prepara_raccolta_corrente()
         except Exception as exc:
             QMessageBox.warning(self, "Raccolta", str(exc))
             return
-        self._raccolta = raccolta
-        if self._mostra_anteprima_raccolta(raccolta):
-            self._salva_pdf()
+        # La modale viene nascosta durante la stampa: i messaggi di esito
+        # restano cliccabili anche con la finestra di anteprima aperta.
+        dialogo = self.dialogo_anteprima
+        dialogo.hide()
+        try:
+            riuscito = self._salva_pdf()
+        finally:
+            if not riuscito:
+                dialogo.show()
+        if riuscito:
+            dialogo.accept()
 
-    def _mostra_anteprima_raccolta(self, raccolta: RaccoltaPreparata) -> bool:
-        dialogo = QDialog(self)
-        dialogo.setWindowTitle("Anteprima raccolta PDF")
-        dialogo.resize(900, 700)
-        disposizione = QVBoxLayout(dialogo)
-        vista = QWebEngineView(dialogo)
-        vista.setHtml(raccolta.html)
-        disposizione.addWidget(vista, 1)
-        riga_pulsanti = QHBoxLayout()
-        salva = QPushButton("Salva PDF", dialogo)
-        salva.setProperty("primary", True)
-        chiudi = QPushButton("Chiudi", dialogo)
-        riga_pulsanti.addStretch(1)
-        riga_pulsanti.addWidget(salva)
-        riga_pulsanti.addWidget(chiudi)
-        disposizione.addLayout(riga_pulsanti)
-        salva.clicked.connect(dialogo.accept)
-        chiudi.clicked.connect(dialogo.reject)
-        return dialogo.exec() == QDialog.Accepted
-
-    def _salva_pdf(self) -> None:
+    def _salva_pdf(self) -> bool:
         if self._raccolta is None:
-            return
+            return False
         nome_file = f"{(self.name.text().strip() or 'esercizi')}.pdf"
         try:
             percorso = self.services.genera_raccolta_pdf(
@@ -283,10 +350,11 @@ class EserciziPdfTab(QWidget):
                 "Raccolta PDF",
                 f"Errore nella stampa del PDF:\n{exc}",
             )
-            return
+            return False
         QMessageBox.information(
             self, "Raccolta PDF", f"PDF creato:\n{percorso}"
         )
+        return True
 
     # ------------------------------------------------------------------
     # Anteprima flottante dell'esercizio

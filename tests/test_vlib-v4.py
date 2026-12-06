@@ -7,6 +7,11 @@ Eseguire con: python tests/test_vlib.py
 import sys
 from pathlib import Path
 
+# La console Windows può usare cp1252: i simboli ✅/❌ non devono far
+# fallire il test con UnicodeEncodeError (l'esito dei controlli non cambia).
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(errors="replace")
+
 # Risoluzione dinamica della radice del progetto
 ROOT = Path(__file__).resolve().parent
 if ROOT.name == "tests":
