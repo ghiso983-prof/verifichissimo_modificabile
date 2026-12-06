@@ -190,6 +190,9 @@ def _css_numerazione() -> str:
         ".es-punteggio{white-space:nowrap;margin-left:10px;}"
         ".testo-esercizio>p,.testo-soluzione>p{display:inline;margin:0;}"
         ".testo-esercizio>p+p::before,.testo-soluzione>p+p::before{content:' ';}"
+        # Stessa spaziatura tra esercizi nell'anteprima e nel PDF.
+        ".es-riga-testo,.esercizio-anteprima{break-inside:avoid;"
+        "page-break-inside:avoid;margin-bottom:0.8em;}"
         "</style>"
     )
 

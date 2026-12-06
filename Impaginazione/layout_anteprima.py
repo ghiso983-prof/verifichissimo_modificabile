@@ -398,15 +398,17 @@ def genera_anteprima_verifiche_modale(
     titoli: list[str] | None = None,
     font_family: str = "Segoe UI",
     formato_pagina: str = "A4",
+    verifiche_per_pagina: int | None = None,
 ) -> str:
     """Anteprima integrale di TUTTE le verifiche generate per la finestra modale.
 
-    Ogni verifica diventa una scheda A4 (o A3) con intestazione propria e
-    interruzione di pagina. Riusa le stesse funzioni di ``core.motore_verifica``
-    senza modificarle. Il titolo è «Verifica N. n» oppure il nome dell'alunno;
-    nessun titolo generico.
+    I fogli A4 bianchi raggruppano lo stesso numero di verifiche complete
+    calcolato dal motore di stampa (``verifiche_per_pagina``): nessuna
+    verifica viene mai spezzata tra due fogli. Riusa le stesse funzioni di
+    ``core.motore_verifica`` senza modificarle. Il titolo è «Verifica N. n»
+    oppure il nome dell'alunno; nessun titolo generico.
     """
-    from core.motore_verifica import _divis, _inizio_html, _riga_esercizio
+    from core.motore_verifica import _inizio_html, _riga_esercizio
     from Impaginazione.opzioni_anteprima import (
         applica_opzioni_output,
         dimensioni_pagina,
@@ -419,6 +421,7 @@ def genera_anteprima_verifiche_modale(
     altezza_mm = round(altezza_px * 25.4 / 96, 1)
     massima = altezza_px
     colonne = 2 if tipo_impaginazione == "ottimizzata" else 1
+    per_pagina = max(1, int(verifiche_per_pagina or 1))
 
     parti = [
         _inizio_html(font_size, font_family=font_family),
@@ -438,27 +441,38 @@ def genera_anteprima_verifiche_modale(
         "align-items:baseline !important;width:100% !important;"
         "margin-bottom:8px;}"
         ".intestazione-anteprima{font-weight:bold;margin-bottom:8px;}"
+        ".verifica-in-foglio{margin-bottom:1.2em;}"
+        ".verifica-in-foglio:last-child{margin-bottom:0;}"
         "</style>",
     ]
-    for indice, verifica in enumerate(verifiche):
-        titolo = ""
-        if titoli and indice < len(titoli):
-            titolo = str(titoli[indice] or "")
-        titolo = titolo.strip() or f"Verifica N. {verifica.numero_versione}"
+    for inizio in range(0, len(verifiche), per_pagina):
+        gruppo = list(
+            enumerate(verifiche[inizio:inizio + per_pagina], start=inizio)
+        )
         parti.append(
             f"<section class='scheda-verifica foglio-a4' "
             f"data-altezza-massima='{massima}'>"
-            f"<div class='intestazione-anteprima'>{html.escape(titolo)}</div>"
-            f"<div class='esercizi-anteprima' data-colonne='{colonne}'>"
         )
-        for esercizio in verifica.esercizi:
-            riga = _riga_esercizio(
-                esercizio.numero_esercizio,
-                normalizza_matematica_html(esercizio.testo),
-                esercizio.punteggio,
+        for indice, verifica in gruppo:
+            titolo = ""
+            if titoli and indice < len(titoli):
+                titolo = str(titoli[indice] or "")
+            titolo = titolo.strip() or f"Verifica N. {verifica.numero_versione}"
+            parti.append(
+                "<div class='verifica-in-foglio'>"
+                f"<div class='intestazione-anteprima'>{html.escape(titolo)}</div>"
+                f"<div class='esercizi-anteprima' data-colonne='{colonne}'>"
             )
-            parti.append(_divis(riga))
-        parti.append("</div></section>")
+            for esercizio in verifica.esercizi:
+                riga = _riga_esercizio(
+                    esercizio.numero_esercizio,
+                    normalizza_matematica_html(esercizio.testo),
+                    esercizio.punteggio,
+                )
+                # Stessa classe di margine del PDF: spaziatura identica.
+                parti.append(f"<div class='esercizio-anteprima'>{riga}</div>")
+            parti.append("</div></div>")
+        parti.append("</section>")
     parti.append("</body></html>")
     return applica_opzioni_output(
         "".join(parti),

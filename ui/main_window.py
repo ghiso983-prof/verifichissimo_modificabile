@@ -195,10 +195,14 @@ def esporta(
     valida, errore = services.valida_cartella_output()
     if not valida:
         raise ValueError(errore)
-    # Regola tassativa v3: ogni verifica occupa UNA pagina A4 autonoma.
-    # Non si raggruppano mai due verifiche diverse nello stesso foglio.
-    cfg.versioni_per_pagina = 1
-    altezza = altezza_utile_pagina(cfg.formato_pagina)
+    # Riempimento dinamico: più verifiche brevi condividono la pagina, ma
+    # nessuna verifica viene mai spezzata a metà.
+    per_pagina = int(getattr(cfg, "versioni_per_pagina", 0) or 0)
+    if per_pagina <= 0:
+        per_pagina = analizza_spazio(verifiche, cfg).verifiche_per_pagina
+    per_pagina = max(1, per_pagina)
+    cfg.versioni_per_pagina = per_pagina
+    altezza = altezza_utile_pagina(cfg.formato_pagina) / per_pagina
     trasforma = lambda codice: applica_opzioni_output(  # noqa: E731
         codice,
         tipo_impaginazione,
@@ -353,13 +357,17 @@ class GenerateTab(QWidget):
                 titolo_anteprima(self.names, assegnazione)
                 for assegnazione in assegnazioni
             ]
+            # Stessi valori del PDF finale: font auto-adattato e verifiche
+            # complete per pagina calcolate dal motore di stampa.
+            analisi = analizza_spazio(verifiche, cfg)
             return genera_anteprima_verifiche_modale(
                 verifiche,
-                font_size=cfg.font_size,
+                font_size=analisi.font_size_consigliato,
                 tipo_impaginazione=self.dialogo_anteprima.tipo_impaginazione(),
                 titoli=titoli,
                 font_family=cfg.font_family,
                 formato_pagina=cfg.formato_pagina,
+                verifiche_per_pagina=analisi.verifiche_per_pagina,
             )
         except Exception as exc:  # l'anteprima non deve bloccare la finestra
             return genera_anteprima_messaggio(
@@ -997,13 +1005,17 @@ class LevelsTab(QWidget):
                 titolo_anteprima(self.names, assegnazione)
                 for assegnazione in assegnazioni
             ]
+            # Stessi valori del PDF finale: font auto-adattato e verifiche
+            # complete per pagina calcolate dal motore di stampa.
+            analisi = analizza_spazio(verifiche, cfg)
             return genera_anteprima_verifiche_modale(
                 verifiche,
-                font_size=cfg.font_size,
+                font_size=analisi.font_size_consigliato,
                 tipo_impaginazione=self.dialogo_anteprima.tipo_impaginazione(),
                 titoli=titoli,
                 font_family=cfg.font_family,
                 formato_pagina=cfg.formato_pagina,
+                verifiche_per_pagina=analisi.verifiche_per_pagina,
             )
         except Exception as exc:  # l'anteprima non deve bloccare la finestra
             return genera_anteprima_messaggio(

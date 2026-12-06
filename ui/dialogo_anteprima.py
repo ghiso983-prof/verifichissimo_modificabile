@@ -97,16 +97,16 @@ class DialogoAnteprima(QDialog):
             self.gruppo_alunni.layout().addWidget(self.names)
             # Ogni cambio di Nominativi / Classe / Assegnazione rigenera
             # subito l'anteprima, prima di leggere i conteggi aggiornati.
-            self.names.modalitaChanged.connect(self._parametro_cambiato)
-            self.names.classeChanged.connect(self._parametro_cambiato)
+            self.names.modalitaChanged.connect(self._rigenera_anteprima)
+            self.names.classeChanged.connect(self._rigenera_anteprima)
             self.names.sorgente.currentIndexChanged.connect(
-                self._parametro_cambiato
+                self._rigenera_anteprima
             )
             self.names.classe.currentIndexChanged.connect(
-                self._parametro_cambiato
+                self._rigenera_anteprima
             )
             self.names.assegnazione.currentIndexChanged.connect(
-                self._parametro_cambiato
+                self._rigenera_anteprima
             )
             self.names.modalitaChanged.connect(self._sincronizza_conteggi)
             self.names.classeChanged.connect(self._sincronizza_conteggi)
@@ -300,21 +300,21 @@ class DialogoAnteprima(QDialog):
     # Parametri e anteprima
     # ------------------------------------------------------------------
     def _collega_parametri(self) -> None:
-        self.nome_file.textChanged.connect(self._parametro_cambiato)
+        self.nome_file.textChanged.connect(self._rigenera_anteprima)
         for spin in (self.versions, self.semplificate, self.font_size):
             if spin is not None:
-                spin.valueChanged.connect(self._parametro_cambiato)
+                spin.valueChanged.connect(self._rigenera_anteprima)
         for combo in (self.format, self.font_family):
-            combo.currentIndexChanged.connect(self._parametro_cambiato)
-        self.shuffle.stateChanged.connect(self._parametro_cambiato)
+            combo.currentIndexChanged.connect(self._rigenera_anteprima)
+        self.shuffle.stateChanged.connect(self._rigenera_anteprima)
         for radio in (
             self.radio_normale,
             self.radio_centrata,
             self.radio_ottimizzata,
         ):
-            radio.toggled.connect(self._parametro_cambiato)
+            radio.toggled.connect(self._rigenera_anteprima)
 
-    def _parametro_cambiato(self, *_args) -> None:
+    def _rigenera_anteprima(self, *_args) -> None:
         self._timer.start()
 
     def _sincronizza_conteggi(self, *_args) -> None:

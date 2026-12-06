@@ -353,9 +353,12 @@ def genera_pdf_verifiche(
         cartella = Path(__file__).resolve().parent.parent / cartella
     cartella.mkdir(parents=True, exist_ok=True)
 
-    # Regola tassativa v3: ogni verifica occupa UNA pagina A4 autonoma.
-    # Non si raggruppano mai due verifiche diverse nello stesso foglio.
-    configurazione.versioni_per_pagina = 1
+    # Riempimento dinamico: il numero di verifiche complete per pagina è
+    # calcolato da analizza_spazio() quando non è già stato impostato.
+    if int(getattr(configurazione, "versioni_per_pagina", 0) or 0) <= 0:
+        configurazione.versioni_per_pagina = analizza_spazio(
+            verifiche, configurazione
+        ).verifiche_per_pagina
     browser_exe = _trova_eseguibile_browser()
     base_nome = (configurazione.nome_verifica or "verifica").strip()
     nome_file = f"{base_nome}.pdf"
@@ -416,9 +419,6 @@ def _costruisci_html_unico_pdf(
 
     analisi = analizza_spazio(verifiche, cfg)
     font_size = analisi.font_size_consigliato
-    font_testo, font_matematica = coppia_tipografica(
-        getattr(cfg, "font_family", "Segoe UI")
-    )
     formato = str(getattr(cfg, "formato_pagina", "A4")).upper()
     formati_css = {
         "A4": "A4 portrait",
@@ -428,52 +428,35 @@ def _costruisci_html_unico_pdf(
     }
     formato_css = formati_css.get(formato, "A4 portrait")
 
-    # Intestazione HTML con stili del vecchio sistema + regole @page per PDF
+    # Un unico foglio di stile condiviso con l'anteprima: le stesse funzioni
+    # di core.motore_verifica, più le sole regole @page e di pagina.
     inizio_html = (
-        "<!DOCTYPE html><html><head><meta charset='utf-8'><style>"
-        f"@page {{ size: {formato_css}; margin: 15mm; }}"
-        ".fr { display: inline-block; vertical-align: middle; font-size: 90%; text-align: center;}"
-        ".pagi{margin: 12px 30px 12px 16px;}"
-        ".fr span { display: block; margin: 0px 6px 0px 6px; }"
-        f"body{{ font-family: {font_testo}; font-size: {font_size}px;}}"
-        ".par{ font-size: 48px;}"
-        ".fd { padding-top: .05em; border-top: .125em black solid; }"
-        "#tit{padding-left: 20px;}"
-        "#tabe{text-align:center; border: 1px solid black;}"
-        "td{border: 1px solid black;}"
-        "#nom{font-size: 16px;}"
-        ".radicenum{padding-top: .05em; border-top: .125em black solid;}"
-        ".radfra{font-size: 200%; margin-top: 120px;}"
-        ".dimi2{ font-size: 24px; }"
-        ".rad{padding-top: .05em; border-top: .100em black solid; }"
-        ".traes{color: white; font-size: 12px;}"
-        ".bianco{margin: 0px 20px 0px 20px;}"
-        ".es-riga{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;}"
-        ".es-testo{flex:1;min-width:0;}"
-        ".es-punteggio{white-space:nowrap;margin-left:10px;font-size:85%;font-weight:bold;}"
-        ".note-facilitate{font-size:70%;font-style:italic;}"
-        "mtable{border-collapse:collapse;} "
-        "mo[stretchy='true']{font-size:180%;}"
-        f"math{{font-family:{font_matematica};font-size:1.15em;}}"
-        ".versione{break-inside:avoid-page;page-break-inside:avoid;margin-bottom:8mm;}"
-        ".es-blocco, .es-riga-testo{break-inside:avoid;page-break-inside:avoid;margin-bottom:12px;}"
-        ".pagi{break-after:page;page-break-after:always;}"
-        ".pagi:last-child{break-after:auto;page-break-after:auto;}"
-        "</style></head><body>"
+        "<!DOCTYPE html>"
+        + _inizio_html(
+            font_size, font_family=getattr(cfg, "font_family", "Segoe UI")
+        ).replace(
+            "</style>",
+            f"@page {{ size: {formato_css}; margin: 15mm; }}"
+            ".pagi{break-after:page;page-break-after:always;}"
+            ".pagi:last-child{break-after:auto;page-break-after:auto;}"
+            ".scheda-verifica{break-inside:avoid;page-break-inside:avoid;}"
+            "</style>",
+            1,
+        )
     )
 
     intestazione = _intestazione_alunno()
 
+    per_pagina = _per_pagina(verifiche, cfg)
+    masse = int(altezza_utile_pagina(cfg.formato_pagina) / per_pagina)
     parti = [inizio_html, "<div class='pagi'>"]
-    masse = int(altezza_utile_pagina(cfg.formato_pagina))
 
-    for v in verifiche:
-        # Ogni verifica è una scheda A4 autonoma: nessun raggruppamento,
-        # nessun spezzamento tra pagine diverse.
+    for idx, v in enumerate(verifiche, start=1):
+        # Scheda completa e indivisibile: più schede brevi possono condividere
+        # la stessa pagina, ma nessuna viene mai spezzata a metà.
         parti.append(
             f"<section class='scheda-verifica' "
-            f"data-altezza-massima='{masse}' "
-            f"style='break-after: page; page-break-after: always;'>"
+            f"data-altezza-massima='{masse}'>"
         )
         parti.append(_intestazione_verifica(v))
         parti.append(intestazione + "\n")
@@ -482,6 +465,10 @@ def _costruisci_html_unico_pdf(
             riga = _riga_esercizio(es.numero_esercizio, testo_html, es.punteggio)
             parti.append(f"<div class='es-riga-testo'>{riga} </br></div>\n")
         parti.append("</section>")
+
+        # Interruzione di pagina solo tra gruppi completi di verifiche.
+        if idx % per_pagina == 0 and idx < len(verifiche):
+            parti.append("</div><div class='pagi'>\n")
 
         # Ogni sezione chiude la propria pagina: non servono interruzioni
         # aggiuntive tra le schede (break-after: page già applicato sopra).
@@ -598,8 +585,6 @@ def salva_html_verifiche(
     if not cartella.is_absolute():
         cartella = Path(__file__).resolve().parent.parent / cartella
     cartella.mkdir(parents=True, exist_ok=True)
-    # Stessa regola della stampa PDF: 1 verifica = 1 pagina A4 autonoma.
-    configurazione.versioni_per_pagina = 1
     base_nome = (configurazione.nome_verifica or "verifica").strip()
     percorso = cartella / (nome_file or f"{base_nome}_verifiche.html")
     codice = _costruisci_html_unico_pdf(verifiche, base_nome, configurazione)
