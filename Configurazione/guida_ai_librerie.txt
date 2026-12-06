@@ -448,6 +448,28 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       crea_esercizio(False, "totale")
 - Dichiarazione: `METODO crea_esercizio DA metodi.generazione`
 
+### genera_espressione_da_struttura
+- Firma: `struttura: dict, tipo_numero: str='interi', max_den: int=60, mescola: bool=True, obiettivo: int | Fraction | None=None, escludi_zero: bool=True -> list[dict]`
+- Docstring:
+  Genera un'espressione rispettando ricorsivamente una struttura AST ad albero.
+  
+  Ogni nodo ``gruppo`` nello schema produce esattamente il numero di figli e
+  la struttura di prodotti/sottogruppi dichiarati nell'albero, mantenendo
+  invariata la posizione dei sottonodi strutturati e garantendo che la somma
+  algebrica esatta coincida con l'obiettivo estratto o richiesto.
+  
+  Parametri:
+      struttura: dict - Schema ricorsivo serializzato da ``NodoTermine``.
+      tipo_numero: str - ``interi`` oppure ``frazioni``.
+      max_den: int - Denominatore massimo predefinito per le frazioni.
+      mescola: bool - Abilita il mescolamento dei termini foglia/valori.
+      obiettivo: int | Fraction | None - Risultato complessivo fissato, opzionale.
+      escludi_zero: bool - Se vero evita termini e obiettivi nulli.
+  
+  Restituisce:
+      list[dict] - Vettore di nodi compatibile con ``metodi.calcoli`` e ``svolgimento``.
+- Dichiarazione: `METODO genera_espressione_da_struttura DA metodi.generazione`
+
 ## metodi/svolgimento.py
 ### da_dizionario_a_nodo
 - Firma: `elemento: dict -> Any`

@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -883,6 +883,126 @@ def ricostruisci_espressione_completa(radice: NodoTermine | None) -> list[dict]:
     return [_componi_nodo_completo(radice)]
 
 
+def _parametri_serializzabili_nodo(
+    nodo: NodoTermine,
+    *,
+    max_den_predefinito: int = 33,
+) -> dict[str, Any]:
+    """Estrae i parametri numerici puri associati a un ``NodoTermine``."""
+    p = dict(nodo.parametri or {})
+    return {
+        "num_max": int(p.get("num_max", 10)),
+        "max_den": int(p.get("max_den", max_den_predefinito)),
+        "soglia_segno": int(p.get("soglia_segno", 30)),
+        "tetto_num_prod": int(p.get("tetto_num_prod", 35)),
+        "tetto_num_ult": int(p.get("tetto_num_ult", 75)),
+        "applica_shuffle": bool(p.get("applica_shuffle", True)),
+    }
+
+
+def _serializza_dict_ast(
+    elemento: dict[str, Any],
+    *,
+    parametri_default: dict[str, Any],
+) -> dict[str, Any]:
+    """Serializza un nodo dizionario non espanso in ``NodoTermine``."""
+    tipo = elemento.get("tipo")
+    if tipo == "prodotto":
+        fattori = [
+            _serializza_dict_ast(f, parametri_default=parametri_default)
+            for f in (elemento.get("fattori") or [])
+            if isinstance(f, dict)
+        ] or [{"tipo": "termine"}, {"tipo": "termine"}]
+        return {
+            "tipo": "prodotto",
+            "fattori": fattori,
+            "parametri": dict(parametri_default),
+        }
+    if tipo == "gruppo":
+        elementi = [
+            _serializza_dict_ast(e, parametri_default=parametri_default)
+            for e in (elemento.get("elementi") or [])
+            if isinstance(e, dict)
+        ] or [{"tipo": "termine"}]
+        return {
+            "tipo": "gruppo",
+            "racchiudi_parentesi": True,
+            "segno": -1 if int(elemento.get("segno", 1)) < 0 else 1,
+            "n_termini": len(elementi),
+            "n_prodotti": sum(1 for f in elementi if f.get("tipo") == "prodotto"),
+            "parametri": dict(parametri_default),
+            "figli": elementi,
+        }
+    return {"tipo": "termine"}
+
+
+def _serializza_nodo_ricorsivo(
+    nodo: NodoTermine,
+    *,
+    max_den_predefinito: int = 33,
+) -> dict[str, Any]:
+    """Converte ricorsivamente un ``NodoTermine`` nello schema AST serializzabile."""
+    parametri = _parametri_serializzabili_nodo(nodo, max_den_predefinito=max_den_predefinito)
+    max_den_locale = parametri["max_den"]
+
+    if nodo.espansione:
+        figli = [
+            _serializza_nodo_ricorsivo(figlio, max_den_predefinito=max_den_locale)
+            for figlio in nodo.espansione
+        ]
+        return {
+            "tipo": "gruppo",
+            "racchiudi_parentesi": bool(nodo.racchiudi_parentesi),
+            "n_termini": len(figli),
+            "n_prodotti": sum(1 for f in figli if f.get("tipo") == "prodotto"),
+            "parametri": parametri,
+            "figli": figli,
+        }
+
+    base = nodo.nodo_base if isinstance(nodo.nodo_base, dict) else {}
+    if nodo.fattori or base.get("tipo") == "prodotto":
+        if nodo.fattori:
+            fattori = [
+                _serializza_nodo_ricorsivo(f, max_den_predefinito=max_den_locale)
+                for f in nodo.fattori
+            ]
+        else:
+            fattori = [
+                _serializza_dict_ast(f, parametri_default=parametri)
+                for f in (base.get("fattori") or [])
+                if isinstance(f, dict)
+            ]
+        return {
+            "tipo": "prodotto",
+            "fattori": fattori or [{"tipo": "termine"}, {"tipo": "termine"}],
+            "parametri": parametri,
+        }
+
+    if base.get("tipo") == "gruppo":
+        return _serializza_dict_ast(base, parametri_default=parametri)
+
+    return {"tipo": "termine"}
+
+
+def serializza_struttura_ast(
+    radice: NodoTermine | None,
+    *,
+    max_den_predefinito: int = 33,
+) -> dict[str, Any] | None:
+    """Serializza l'intera gerarchia ``NodoTermine`` per il blocco ``DATI`` `.vlib`.
+
+    Restituisce ``None`` quando la radice è una semplice foglia non espansa,
+    così il salvataggio mantiene i parametri piatti legacy quando la lavagna
+    non contiene ancora una struttura ad albero.
+    """
+    if radice is None:
+        return None
+    base = radice.nodo_base if isinstance(radice.nodo_base, dict) else {}
+    if not radice.espansione and not radice.fattori and base.get("tipo") not in ("prodotto", "gruppo"):
+        return None
+    return _serializza_nodo_ricorsivo(radice, max_den_predefinito=max_den_predefinito)
+
+
 @dataclass
 class EsercizioRandomVlib:
     nome: str
@@ -899,6 +1019,16 @@ class EsercizioRandomVlib:
     numeri_moltiplicati: int = 1
     modalita_soluzione: str = "livelli"
     dati_extra: dict[str, Any] = field(default_factory=dict)
+    struttura_ast: dict[str, Any] | None = None
+
+    @property
+    def difficolta_vlib(self) -> str:
+        """Alias univoco del metadato ``DIFFICOLTA`` nei file ``.vlib``."""
+        return self.livello_vlib
+
+    @difficolta_vlib.setter
+    def difficolta_vlib(self, valore: str) -> None:
+        self.livello_vlib = valore
 
 
 # ---------------------------------------------------------------------------
@@ -1558,18 +1688,54 @@ class PannelloSoluzioniWidget(QWidget):
 # ---------------------------------------------------------------------------
 # Vista 3: Librerie (.vlib) con generazione RANDOM + svolgimento completo
 # ---------------------------------------------------------------------------
+def _conta_termini_nodo(nd: NodoTermine) -> int:
+    """Conta il numero di termini "pillola" visibili nell'albero NodoTermine.
+    Cammina i figli additivi (somma) e i fattori di prodotto."""
+    if nd is None:
+        return 0
+    # Se è una somma espansa, conta ricorsivamente i sotto-nodi
+    if nd.espansione:
+        return sum(_conta_termini_nodo(figlio) for figlio in nd.espansione)
+    # Se è un prodotto, conta i fattori ricorsivamente
+    base = nd.nodo_base if isinstance(nd.nodo_base, dict) else {}
+    if base.get("tipo") == "prodotto":
+        total = 0
+        fattori = list(nd.fattori) if nd.fattori else nd.assicura_fattori()
+        for f in fattori:
+            total += _conta_termini_nodo(f)
+        return total or 1  # almeno un fattore
+    total = 0
+    for figlio in nd.figli:
+        total += _conta_termini_nodo(figlio)
+    return total if total > 0 else 1
+
+
+def _conta_prodotti_nodo(nd: NodoTermine | None) -> int:
+    """Conta i nodi prodotto presenti nell'albero ``NodoTermine``."""
+    if nd is None:
+        return 0
+    if nd.espansione:
+        return sum(_conta_prodotti_nodo(figlio) for figlio in nd.espansione)
+    base = nd.nodo_base if isinstance(nd.nodo_base, dict) else {}
+    if base.get("tipo") == "prodotto":
+        fattori = list(nd.fattori) if nd.fattori else nd.assicura_fattori()
+        return 1 + sum(_conta_prodotti_nodo(f) for f in fattori)
+    return 0
+
 class PannelloLibrerieVlibWidget(QWidget):
-    def __init__(self, cartella_librerie: Path, parent: QWidget | None = None) -> None:
+    def __init__(self, cartella_librerie: Path, parent: QWidget | None = None, studio_radice: NodoTermine | None = None) -> None:
         super().__init__(parent)
         self.cartella_librerie = cartella_librerie
         self.esercizi_memoria: list[EsercizioRandomVlib] = []
         self.tipo_corrente: str = "frazioni"
+        self._studio_radice = studio_radice
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(4)
 
         box_es = QGroupBox("Algoritmo RANDOM + svolgimento per libreria (.vlib)")
+        box_es.setMinimumHeight(0)
         form = QFormLayout(box_es)
         form.setVerticalSpacing(3)
 
@@ -1587,14 +1753,17 @@ class PannelloLibrerieVlibWidget(QWidget):
         self.spin_num_termini = QSpinBox()
         self.spin_num_termini.setRange(2, 8)
         self.spin_num_termini.setValue(4)
+        self.spin_num_termini.hide()
 
         self.spin_num_moltiplicati = QSpinBox()
         self.spin_num_moltiplicati.setRange(0, 4)
         self.spin_num_moltiplicati.setValue(1)
+        self.spin_num_moltiplicati.hide()
 
         self.spin_max_den = QSpinBox()
         self.spin_max_den.setRange(4, 120)
         self.spin_max_den.setValue(40)
+        self.spin_max_den.hide()
 
         self.chk_annidata = QCheckBox("Genera parentesi annidata random (genera_annidata)")
         self.chk_annidata.setChecked(True)
@@ -1686,6 +1855,11 @@ class PannelloLibrerieVlibWidget(QWidget):
             self.combo_lib_esistente.setCurrentIndex(idx)
             self._popola_esercizi_da_libreria()
 
+    def set_studio_radice(self, radice: NodoTermine | None) -> None:
+        """Imposta il riferimento alla radice dell'albero NodoTermine attuale della lavagna.
+        Viene usato per serializzare i conteggi reali dei termini nell'esercizio VLIB."""
+        self._studio_radice = radice
+
     def _popola_esercizi_da_libreria(self) -> None:
         self.combo_es_esistente.clear()
         percorso_str = self.combo_lib_esistente.currentData()
@@ -1775,6 +1949,26 @@ class PannelloLibrerieVlibWidget(QWidget):
                 return
             lib_id, lib_nome = percorso_target.stem, percorso_target.stem
 
+        # Serializza i conteggi reali e la gerarchia ricorsiva dell'albero AST
+        struttura_ast = serializza_struttura_ast(
+            self._studio_radice,
+            max_den_predefinito=self.spin_max_den.value(),
+        )
+        n_termini = (
+            len(self._studio_radice.espansione)
+            if self._studio_radice and self._studio_radice.espansione
+            else (_conta_termini_nodo(self._studio_radice) if self._studio_radice else 4)
+        )
+        n_moltiplicati = (
+            sum(
+                1
+                for f in self._studio_radice.espansione
+                if not f.espansione and isinstance(f.nodo_base, dict) and f.nodo_base.get("tipo") == "prodotto"
+            )
+            if self._studio_radice and self._studio_radice.espansione
+            else (_conta_prodotti_nodo(self._studio_radice) if self._studio_radice else 1)
+        )
+
         item = EsercizioRandomVlib(
             nome=nome,
             descrizione=desc,
@@ -1786,10 +1980,17 @@ class PannelloLibrerieVlibWidget(QWidget):
             annidata=self.chk_annidata.isChecked(),
             mescola=self.chk_mescola.isChecked(),
             max_den=self.spin_max_den.value(),
-            numero_numeri=self.spin_num_termini.value(),
-            numeri_moltiplicati=self.spin_num_moltiplicati.value(),
+            numero_numeri=n_termini,
+            numeri_moltiplicati=n_moltiplicati,
             modalita_soluzione=self.combo_modalita_sol.currentText(),
-            dati_extra={"lib_id": lib_id, "lib_nome": lib_nome},
+            dati_extra={
+                "lib_id": lib_id,
+                "lib_nome": lib_nome,
+                "n_termini": n_termini,
+                "n_moltiplicati": n_moltiplicati,
+                "struttura_ast": struttura_ast,
+            },
+            struttura_ast=struttura_ast,
         )
         self.esercizi_memoria.append(item)
         self.lista_memoria.addItem(
@@ -1805,38 +2006,82 @@ class PannelloLibrerieVlibWidget(QWidget):
     def _blocco_esercizio_vlib(self, item: EsercizioRandomVlib) -> str:
         annidata_str = "true" if item.annidata else "false"
         mescola_str = "true" if item.mescola else "false"
+        struttura_ast = item.struttura_ast
+        if not isinstance(struttura_ast, dict):
+            struttura_ast = item.dati_extra.get("struttura_ast")
+        if not isinstance(struttura_ast, dict) and self._studio_radice is not None:
+            struttura_ast = serializza_struttura_ast(
+                self._studio_radice,
+                max_den_predefinito=item.max_den,
+            )
+
+        if isinstance(struttura_ast, dict) and struttura_ast.get("tipo") == "gruppo":
+            n_termini = int(struttura_ast.get("n_termini", len(struttura_ast.get("figli", [])) or 4))
+            n_moltiplicati = int(struttura_ast.get("n_prodotti", 0))
+        else:
+            n_termini = (
+                item.dati_extra.get("n_termini", item.numero_numeri)
+                if hasattr(item, "numero_numeri")
+                else item.dati_extra.get("n_termini", 4)
+            )
+            n_moltiplicati = (
+                item.dati_extra.get("n_moltiplicati", item.numeri_moltiplicati)
+                if hasattr(item, "numeri_moltiplicati")
+                else item.dati_extra.get("n_moltiplicati", 1)
+            )
+
+        riga_struttura = (
+            f"struttura_ast = {repr(struttura_ast)}\n"
+            if isinstance(struttura_ast, dict)
+            else ""
+        )
         return (
             f"ESERCIZIO {item.nome}\n"
             f'DESCRIZIONE "{item.descrizione}"\n'
-            f"LIVELLO {item.livello_vlib}\n"
+            f"DIFFICOLTA {item.livello_vlib}\n"
             f"DATI\n"
             f'tipo_numero = "{item.tipo_numero}"\n'
             f'modalita = "{item.modalita_soluzione}"\n'
             f"annidata = {annidata_str}\n"
             f"mescola = {mescola_str}\n"
             f"max_den = {item.max_den}\n"
-            f"numero_numeri = {item.numero_numeri}\n"
-            f"numeri_moltiplicati = {item.numeri_moltiplicati}\n"
+            f"numero_numeri = {n_termini}\n"
+            f"numeri_moltiplicati = {n_moltiplicati}\n"
+            f"{riga_struttura}"
             f"FINE DATI\n"
             f"CODICE\n"
             f"def genera(dati):\n"
             f"    import math\n"
-            f"    vettore = (\n"
-            f"        genera_annidata(tipo_numero=dati['tipo_numero'], max_den=dati['max_den'])\n"
-            f"        if dati['annidata'] else\n"
-            f"        genera_espressione(\n"
+            f"    struttura = dati.get('struttura_ast')\n"
+            f"    if isinstance(struttura, dict):\n"
+            f"        vettore = genera_espressione_da_struttura(\n"
+            f"            struttura,\n"
+            f"            tipo_numero=dati['tipo_numero'],\n"
+            f"            max_den=dati['max_den'],\n"
+            f"            mescola=dati.get('mescola', True),\n"
+            f"        )\n"
+            f"    elif dati.get('annidata'):\n"
+            f"        vettore = genera_annidata(tipo_numero=dati['tipo_numero'], max_den=dati['max_den'])\n"
+            f"        if dati.get('mescola'):\n"
+            f"            vettore = shuffle_espressione(vettore)\n"
+            f"    else:\n"
+            f"        vettore = genera_espressione(\n"
             f"            tipo_numero=dati['tipo_numero'],\n"
             f"            numero_numeri=dati['numero_numeri'],\n"
             f"            numeri_moltiplicati=dati['numeri_moltiplicati'],\n"
             f"            max_den=dati['max_den'],\n"
             f"        )\n"
-            f"    )\n"
-            f"    if dati['mescola']:\n"
-            f"        vettore = shuffle_espressione(vettore)\n"
+            f"        if dati.get('mescola'):\n"
+            f"            vettore = shuffle_espressione(vettore)\n"
             f"    risultato = calcolo_totale(vettore)\n"
+            f"    testo = '<p>Calcola: ' + mostra_espressione(vettore) + '</p>'\n"
+            f"    modalita = dati.get('modalita', 'livelli')\n"
+            f"    if modalita == 'totale':\n"
+            f"        soluzione = '<p>Risultato: ' + mat(riga(mn(risultato))) + '</p>'\n"
+            f"        return [testo, soluzione, str(risultato)]\n"
             f"    corrente = vettore\n"
             f"    passaggi = ['<p>' + mostra_espressione(corrente) + '</p>']\n"
-            f"    passo_fn = solutore_svolgimento(dati.get('modalita', 'livelli'))\n"
+            f"    passo_fn = solutore_svolgimento(modalita)\n"
             f"    for _ in range(200):\n"
             f"        if len(corrente) == 1 and not corrente[0].get('barrato') and (\n"
             f"            corrente[0].get('tipo') == 'numero'\n"
@@ -1848,7 +2093,6 @@ class PannelloLibrerieVlibWidget(QWidget):
             f"            break\n"
             f"        corrente = nuovo\n"
             f"        passaggi.append('<p>' + mostra_espressione(corrente) + '</p>')\n"
-            f"    testo = '<p>Calcola: ' + mostra_espressione(vettore) + '</p>'\n"
             f"    soluzione = ''.join(passaggi) + '<p>Risultato: ' + mat(riga(mn(risultato))) + '</p>'\n"
             f"    return [testo, soluzione, str(risultato)]\n"
             f"FINE CODICE\n"
@@ -1878,6 +2122,7 @@ class PannelloLibrerieVlibWidget(QWidget):
                         f"VERSIONE 1\n"
                         f"METODI ESTERNI\n"
                         f"METODO genera_espressione DA metodi.generazione\n"
+                        f"METODO genera_espressione_da_struttura DA metodi.generazione\n"
                         f"METODO genera_annidata DA metodi.generazione\n"
                         f"METODO shuffle_espressione DA metodi.generazione\n"
                         f"METODO calcolo_totale DA metodi.calcoli\n"
@@ -1895,13 +2140,17 @@ class PannelloLibrerieVlibWidget(QWidget):
                     percorso.write_text(contenuto, encoding="utf-8")
                 else:
                     testo = percorso.read_text(encoding="utf-8")
-                    dichiarazione = "METODO solutore_svolgimento DA metodi.svolgimento\n"
-                    if dichiarazione not in testo and "METODI ESTERNI\n" in testo:
-                        testo = testo.replace(
-                            "METODI ESTERNI\n",
-                            "METODI ESTERNI\n" + dichiarazione,
-                            1,
-                        )
+                    dichiarazioni_richieste = (
+                        "METODO solutore_svolgimento DA metodi.svolgimento\n",
+                        "METODO genera_espressione_da_struttura DA metodi.generazione\n",
+                    )
+                    for dichiarazione in dichiarazioni_richieste:
+                        if dichiarazione not in testo and "METODI ESTERNI\n" in testo:
+                            testo = testo.replace(
+                                "METODI ESTERNI\n",
+                                "METODI ESTERNI\n" + dichiarazione,
+                                1,
+                            )
                     for it in items:
                         nuovo_blocco = self._blocco_esercizio_vlib(it).strip()
                         if it.modalita_salvataggio == "modifica_esistente" and it.esercizio_da_sostituire:
@@ -2034,7 +2283,8 @@ class StudioEspressioniWidget(QWidget):
         tabs.addTab(self.pannello_soluzioni, "Soluzioni")
 
         cartella_lib = self._cartella_librerie_default()
-        self.pannello_librerie = PannelloLibrerieVlibWidget(cartella_lib)
+        self.pannello_librerie = PannelloLibrerieVlibWidget(cartella_lib, studio_radice=self.radice)
+        self.pannello_librerie.set_studio_radice(self.radice)
         tabs.addTab(self.pannello_librerie, "Librerie & Salvataggio")
 
         self.tabs = tabs
@@ -2146,6 +2396,7 @@ class StudioEspressioniWidget(QWidget):
             QMessageBox.critical(self, "Errore refresh", f"{exc}\n\n{traceback.format_exc()}")
 
     def _ridisegna_lavagna(self) -> None:
+        self.pannello_librerie.set_studio_radice(self.radice)
         if not self.radice:
             self.lbl_risultato_alto.setText("Livello 1 — Risultato: —")
             self.lavagna_albero.disegna_albero(None)
@@ -2162,6 +2413,7 @@ class StudioEspressioniWidget(QWidget):
             self.espressione_pronta.emit(esp_completa)
 
     def _apri_sezione_salvataggio(self) -> None:
+        self.pannello_librerie.set_studio_radice(self.radice)
         self.tipo_cambiato.emit(self.tipo_numero_corrente)
         self.tabs.setCurrentWidget(self.pannello_librerie)
 
@@ -2171,7 +2423,7 @@ class StudioEspressioniWindow(QMainWindow):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Studio Espressioni — Riquadri a Colori per Livello")
+        self.setWindowTitle("Crea Esercizi — Riquadri a Colori")
         self.resize(1160, 740)
         self.widget = StudioEspressioniWidget(self)
         self.setCentralWidget(self.widget)

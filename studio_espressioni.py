@@ -1,4 +1,4 @@
-"""Integrazione di StudioEspressioni nella sezione «Genera esercizi».
+"""Integrazione di StudioEspressioni nella sezione «Crea Esercizi».
 
 Carica il monolite storico senza duplicarlo: il modulo viene letto dal file
 ``generatore grafico librerie.py`` e le sue classi vengono esposte qui con
@@ -52,6 +52,7 @@ NodoTermine = _sorgente.NodoTermine
 EsercizioRandomVlib = _sorgente.EsercizioRandomVlib
 genera_livello_da_obiettivo = _sorgente.genera_livello_da_obiettivo
 ricostruisci_espressione_completa = _sorgente.ricostruisci_espressione_completa
+serializza_struttura_ast = _sorgente.serializza_struttura_ast
 prepara_html_esercizio = _sorgente.prepara_html_esercizio
 normalizza_con_cdot = _sorgente.normalizza_con_cdot
 
@@ -67,6 +68,7 @@ __all__ = [
     "EsercizioRandomVlib",
     "genera_livello_da_obiettivo",
     "ricostruisci_espressione_completa",
+    "serializza_struttura_ast",
     "prepara_html_esercizio",
     "normalizza_con_cdot",
 ]

@@ -18,7 +18,7 @@ VOCI_PAGINE = (
     "Genera verifiche",
     "Verifiche per livelli",
     "Raccolte Esercizi PDF",
-    "Studio Espressioni / Algoritmi",
+    "Crea Esercizi",
     "Testa libreria",
     "Gestisci classi",
     "Gestisci misure",

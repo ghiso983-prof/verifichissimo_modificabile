@@ -133,3 +133,22 @@ Ogni componente usa esclusivamente il proprio modello dati; le strutture non si 
    - `modalita = "livelli"`: invoca `svolgimento_per_priorita` (operazioni di pari precedenza).
    - `modalita = "gerarchico_ast"`: invoca `svolgimento_gerarchico_ast` (sotto-espressioni risolte bottom-up, poi priorità algebrica).
    - Vietato confondere la stringa `modalita = "livelli"` con la difficoltà dell'esercizio o con l'AST.
+
+---
+
+## 7. FLUSSO GERARCHICO STUDIO -> `.vlib` -> ESECUTORE (AGGIORNAMENTO 2026-12-06)
+
+Il flusso end-to-end per la composizione, il salvataggio e la generazione casuale di espressioni ad albero gerarchico con parametri e conteggi asimmetrici per nodo segue questa catena:
+
+1. **Composizione su Lavagna (`generatore grafico librerie.py` / `studio_espressioni.py`)**:
+   - L'utente compone un albero di `NodoTermine` in `StudioEspressioniWidget` (`PROFONDITÀ AST`).
+   - `_ridisegna_lavagna()` e `_apri_sezione_salvataggio()` sincronizzano sempre il riferimento della radice sul pannello VLIB mediante `pannello_librerie.set_studio_radice(self.radice)`.
+2. **Serializzazione Ricorsiva `.vlib` (`serializza_struttura_ast` & `_blocco_esercizio_vlib`)**:
+   - `serializza_struttura_ast(radice)` converte ricorsivamente ogni nodo `NodoTermine` (`espansione`, `fattori`, `nodo_base`, `parametri`, `racchiudi_parentesi`) in uno schema AST Python (`struttura_ast`) senza perdere i conteggi reali di ciascun sottonodo (es. 6 termini nel sottonodo A, 4 nel sottonodo B).
+   - `_aggiungi_in_memoria()` e `_blocco_esercizio_vlib()` salvano `DIFFICOLTA ...` e scrivono `struttura_ast` nel blocco `DATI` insieme al blocco `CODICE` che delega a `genera_espressione_da_struttura`, includendo `METODO genera_espressione_da_struttura DA metodi.generazione` nei `METODI ESTERNI`.
+3. **Parsing ed Esecuzione Isolata (`Configurazione/librerie_vlib.py`)**:
+   - `analizza_testo()` supporta nei blocchi `DATI` anche strutture Python annidate su più righe bilanciando `(`, `[`, `{` fuori dalle stringhe, oltre al formato compatto su singola riga.
+   - `EsecutoreLibrerieVlb.funzione()` fornisce una `copy.deepcopy()` di `esercizio.dati` a ogni singola invocazione di `genera(dati)`, prevenendo mutazioni tra generazioni consecutive.
+4. **Generazione Ricorsiva Esatta (`metodi/generazione.py::genera_espressione_da_struttura`)**:
+   - Costruisce il vettore AST rispettando ricorsivamente ogni sottonodo, i prodotti e i fattori espansi definiti in `struttura_ast`, mantenendo invariate le posizioni dei sottonodi strutturati e garantendo l'uguaglianza esatta (`Fraction`) tra la somma generata e l'obiettivo.
+   - Le interfacce storiche (`genera_espressione`, `genera_annidata`, `crea_esercizio`, `genera_livello_da_obiettivo`) restano invariate per compatibilità con le librerie precedenti.

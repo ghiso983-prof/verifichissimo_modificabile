@@ -16,17 +16,19 @@ LIBRERIA <id_libreria>
   VERSIONE <numero_versione>
 
   METODI ESTERNI
-    METODO <funzione_1> DA <modulo_importabile>
-    METODO <funzione_2> DA <modulo_importabile>
+    METODO genera_espressione DA metodi.generazione
+    METODO genera_espressione_da_struttura DA metodi.generazione
+    METODO crea_esercizio DA metodi.generazione
   FINE METODI ESTERNI
 
   ESERCIZIO <Nome Esercizio 1>
     DESCRIZIONE "<Descrizione del singolo esercizio>"
-    LIVELLO <livellobase | livellointermedio | livelloavanzato>
+    DIFFICOLTA <livellobase | livellointermedio | livelloavanzato | Base | 1 | 2>
     DATI
       parametro_1 = valore_1
       parametro_2 = "stringa"
       parametro_3 = [1, 2, 3]
+      struttura_ast = {'tipo': 'gruppo', ...}
     FINE DATI
     CODICE
 def genera(dati):
@@ -69,9 +71,56 @@ Ogni file `.vlib` può contenere uno o più esercizi parametrici.
 
 * **`ESERCIZIO <Titolo>`**: Nome della variante di esercizio.
 * **`DESCRIZIONE "<stringa>"`**: Istruzioni o dettagli specifici.
-* **`LIVELLO <livellobase | livellointermedio | livelloavanzato>`**: Grado di difficoltà per la selezione automatica nelle verifiche.
-* **`DATI ... FINE DATI`**: Modello di parametri in formato `chiave = valore`. Supporta interi, float, boolean (`true`/`false`), stringhe e liste.
+* **`DIFFICOLTA <valore>`**: Grado di difficoltà per la selezione automatica nelle verifiche e nel compositore (`livellobase`, `livello1`, `Base`, `1`, `2`, ecc.). La direttiva storica `LIVELLO <valore>` resta riconosciuta dal parser esclusivamente per retro-compatibilità e non va usata nei nuovi file.
+* **`DATI ... FINE DATI`**: Modello di parametri in formato `chiave = valore`. Supporta interi, float, boolean (`true`/`false`), stringhe, liste e dizionari Python annidati (anche su più righe con parentesi `{`, `[`, `(` bilanciate), valutati dal parser tramite `ast.literal_eval`.
 * **`CODICE ... FINE CODICE`**: Definizione obbligatoria della funzione Python `def genera(dati):`.
+
+### 2.4 Blocco `DATI` Gerarchico e Ricorsivo (`struttura_ast`)
+Per gli esercizi composti sulla Lavagna ad albero (`StudioEspressioniWidget`), `_blocco_esercizio_vlib` serializza nel blocco `DATI` l'intera gerarchia dei nodi `NodoTermine` mediante la chiave `struttura_ast` (generata da `serializza_struttura_ast()`), affiancata ai parametri scalari di riepilogo (`tipo_numero`, `modalita`, `annidata`, `mescola`, `max_den`, `numero_numeri`, `numeri_moltiplicati`).
+
+Schema ricorsivo dei nodi in `struttura_ast`:
+- **Nodo `"gruppo"`** (sotto-espressione con propria lista di addendi/sotto-alberi):
+  ```python
+  {
+      "tipo": "gruppo",
+      "racchiudi_parentesi": True,  # False alla radice principale
+      "n_termini": 6,               # Conteggio reale dei figli del nodo
+      "n_prodotti": 1,              # Numero di figli diretti di tipo "prodotto"
+      "parametri": {
+          "num_max": 10,
+          "max_den": 33,
+          "soglia_segno": 30,
+          "tetto_num_prod": 35,
+          "tetto_num_ult": 75,
+          "applica_shuffle": True,
+      },
+      "figli": [ ... ],             # Elenco ordinato ricorsivo dei nodi figlio
+  }
+  ```
+- **Nodo `"prodotto"`**:
+  ```python
+  {
+      "tipo": "prodotto",
+      "fattori": [ ... ],           # Ogni fattore può essere "termine", "gruppo" o "prodotto"
+      "parametri": { ... },
+  }
+  ```
+- **Nodo `"termine"`**:
+  ```python
+  {"tipo": "termine"}
+  ```
+
+Nel blocco `CODICE`, quando `dati.get("struttura_ast")` è presente, `genera(dati)` invoca:
+```python
+vettore = genera_espressione_da_struttura(
+    struttura,
+    tipo_numero=dati["tipo_numero"],
+    max_den=dati["max_den"],
+    mescola=dati.get("mescola", True),
+)
+```
+Importando `METODO genera_espressione_da_struttura DA metodi.generazione` nei `METODI ESTERNI`. Ogni nuova esecuzione casuale rispetta esattamente il numero di termini, i prodotti e i sotto-gruppi di ciascun nodo dell'albero, mantenendo invariate le posizioni dei sottonodi strutturati. Se `struttura_ast` è assente (librerie legacy o senza struttura ad albero), resta attivo il fallback su `genera_annidata` / `genera_espressione`.
+`EsecutoreLibrerieVlb` passa una `copy.deepcopy()` di `esercizio.dati` a ogni singola chiamata di `genera(dati)` per garantire l'immutabilità di `struttura_ast` tra generazioni consecutive.
 
 ---
 

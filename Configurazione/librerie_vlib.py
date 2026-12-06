@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import hashlib
 import importlib
 import re
@@ -81,6 +82,29 @@ def _dato(resto: str) -> Any:
         return testo
 
 
+def _bilanciamento_parentesi(testo: str) -> int:
+    """Calcola il saldo di parentesi aperte fuori dai letterali stringa."""
+    saldo = 0
+    quote: str | None = None
+    escape = False
+    for ch in testo:
+        if quote is not None:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == quote:
+                quote = None
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch in ("(", "[", "{"):
+            saldo += 1
+        elif ch in (")", "]", "}"):
+            saldo -= 1
+    return saldo
+
+
 def analizza_testo(testo: str, percorso: Path) -> LibreriaVlb:
     righe = testo.splitlines()
     indice = 0
@@ -148,7 +172,16 @@ def analizza_testo(testo: str, percorso: Path) -> LibreriaVlb:
                             break
                         if ds.strip() and "=" in ds:
                             chiave, valore = ds.split("=", 1)
-                            dati[chiave.strip()] = _dato(valore)
+                            parti_val = [valore]
+                            saldo = _bilanciamento_parentesi(valore)
+                            while saldo > 0 and indice < len(righe):
+                                pross = righe[indice]
+                                if pross.strip() == "FINE DATI":
+                                    break
+                                indice += 1
+                                parti_val.append(pross)
+                                saldo += _bilanciamento_parentesi(pross)
+                            dati[chiave.strip()] = _dato("\n".join(parti_val))
                 elif s == "CODICE":
                     while indice < len(righe):
                         cs = righe[indice]
@@ -237,10 +270,10 @@ class EsecutoreLibrerieVlb:
         genera = namespace.get("genera")
         if not callable(genera):
             raise ErroreLibreriaVlb("funzione genera(dati) mancante")
-        dati = dict(esercizio.dati)
+        dati_base = copy.deepcopy(esercizio.dati)
 
         def genera_esercizio():
-            return genera(dati)
+            return genera(copy.deepcopy(dati_base))
 
         genera_esercizio.__name__ = "genera"
         genera_esercizio.__doc__ = esercizio.descrizione

@@ -645,3 +645,716 @@ def crea_esercizio(annidata: bool = False, modalita: str = "totale",
         soluzione = _soluzione_passaggi(vettore, modalita)
         soluzione += "<p>Risultato: " + mat(riga(mn(risultato))) + "</p>"
     return [testo, soluzione, str(risultato)]
+
+
+# ---------------------------------------------------------------------------
+# Generazione ricorsiva guidata da struttura AST (PROFONDITA AST arbitraria)
+# ---------------------------------------------------------------------------
+
+
+def _parametri_struttura(schema: dict, max_den_globale: int) -> dict:
+    """Estrae e normalizza i parametri numerici associati a un nodo AST."""
+    grezzi = schema.get("parametri")
+    p = dict(grezzi) if isinstance(grezzi, dict) else {}
+    return {
+        "num_max": max(2, int(p.get("num_max", 10))),
+        "max_den": max(2, int(p.get("max_den", max_den_globale))),
+        "soglia_segno": max(5, int(p.get("soglia_segno", 30))),
+        "tetto_num_prod": max(5, int(p.get("tetto_num_prod", 35))),
+        "tetto_num_ult": max(5, int(p.get("tetto_num_ult", 75))),
+        "applica_shuffle": bool(p.get("applica_shuffle", True)),
+    }
+
+
+def _figli_gruppo_da_struttura(schema: dict) -> list[dict]:
+    """Restituisce la lista ordinata dei descrittori figlio di un nodo gruppo."""
+    figli = schema.get("figli")
+    if isinstance(figli, list) and figli:
+        return [f for f in figli if isinstance(f, dict)]
+    n_termini = max(1, int(schema.get("n_termini", 1)))
+    n_prodotti = max(0, min(int(schema.get("n_prodotti", 0)), n_termini))
+    risultato: list[dict] = [
+        {"tipo": "prodotto", "fattori": [{"tipo": "termine"}, {"tipo": "termine"}]}
+        for _ in range(n_prodotti)
+    ]
+    for _ in range(n_termini - n_prodotti):
+        risultato.append({"tipo": "termine"})
+    return risultato
+
+
+def _contiene_gruppi(schema: dict) -> bool:
+    """Indica se uno schema contiene almeno un nodo ``gruppo``."""
+    tipo = schema.get("tipo")
+    if tipo == "gruppo":
+        return True
+    if tipo == "prodotto":
+        return any(_contiene_gruppi(f) for f in schema.get("fattori", []) if isinstance(f, dict))
+    return False
+
+
+def _denominatori_compatibili(
+    max_den: int,
+    mcm_corrente: int,
+    *,
+    includi_interi: bool = False,
+    preferisci_semplici: bool = False,
+) -> list[int]:
+    """Restituisce denominatori ammessi compatibili con ``mcm_corrente`` e ``max_den``."""
+    limite = max(2, int(max_den), int(mcm_corrente))
+    candidati = denominatori_ammessi(limite)
+    compatibili = [d for d in candidati if math.lcm(mcm_corrente, d) <= limite]
+    if not compatibili:
+        compatibili = [d for d in range(2, mcm_corrente + 1) if mcm_corrente % d == 0]
+    if preferisci_semplici:
+        semplici = [d for d in compatibili if d <= min(12, limite)]
+        if semplici:
+            compatibili = semplici
+    if includi_interi or not compatibili:
+        compatibili = [1] + [d for d in compatibili if d != 1]
+    return compatibili
+
+
+def _estrai_valore_frazionario(
+    max_den: int,
+    num_max: int,
+    mcm_corrente: int,
+    *,
+    escludi_zero: bool,
+    preferisci_semplici: bool = False,
+    includi_interi: bool = False,
+) -> Fraction:
+    """Estrae una Fraction esatta compatibile con MCM e limiti numerici."""
+    limite_num = max(2, min(9, int(num_max)))
+    compatibili = _denominatori_compatibili(
+        max_den,
+        mcm_corrente,
+        includi_interi=includi_interi,
+        preferisci_semplici=preferisci_semplici,
+    )
+    for _ in range(60):
+        den = random.choice(compatibili)
+        num = casuale_intero(-limite_num, limite_num, escludi_zero=escludi_zero)
+        if den > 1 and num % den == 0:
+            continue
+        return Fraction(num, den)
+    den = compatibili[0]
+    num = 1 if den == 1 else (1 if random.random() < 0.5 else -1)
+    return Fraction(num, den)
+
+
+def _fattorizza_valore(
+    obiettivo_val: Fraction,
+    num_fattori: int,
+    tipo_effettivo: str,
+    num_max: int,
+    max_den: int,
+) -> list[Fraction]:
+    """Scompone ``obiettivo_val`` in ``num_fattori`` fattori esatti."""
+    if num_fattori <= 1:
+        return [obiettivo_val]
+    if obiettivo_val == 0:
+        return [Fraction(0, 1)] + [Fraction(1, 1) for _ in range(num_fattori - 1)]
+
+    if tipo_effettivo == "interi" and obiettivo_val.denominator == 1:
+        val_int = int(obiettivo_val.numerator)
+        abs_v = abs(val_int)
+        limite = max(2, int(num_max))
+        divisori = [
+            d for d in range(2, min(abs_v, limite) + 1)
+            if abs_v % d == 0 and abs_v // d <= limite * 3
+        ]
+        if divisori:
+            d = random.choice(divisori)
+            if random.random() < 0.5:
+                d = -d
+            primo = Fraction(d, 1)
+            resto = obiettivo_val / primo
+            return [primo] + _fattorizza_valore(resto, num_fattori - 1, "interi", num_max, max_den)
+        fattori = [Fraction(val_int, 1)] + [Fraction(1, 1) for _ in range(num_fattori - 1)]
+        random.shuffle(fattori)
+        return fattori
+
+    # Modalità frazionaria (o quoziente frazionario): distribuisci denominatori se possibile
+    den_tot = obiettivo_val.denominator
+    num_tot = obiettivo_val.numerator
+    fattori_den = [d for d in range(2, min(den_tot, max_den) + 1) if den_tot % d == 0]
+    if fattori_den:
+        d1 = random.choice(fattori_den)
+        n1_cand = [d for d in range(2, min(abs(num_tot), 9) + 1) if num_tot % d == 0]
+        n1 = random.choice(n1_cand) if n1_cand else 1
+        if random.random() < 0.5:
+            n1 = -n1
+        primo = Fraction(n1, d1)
+        resto = obiettivo_val / primo
+        return [primo] + _fattorizza_valore(resto, num_fattori - 1, "frazioni", num_max, max_den)
+
+    compatibili = _denominatori_compatibili(max_den, 1, includi_interi=True, preferisci_semplici=True)
+    for d1 in compatibili:
+        if d1 == 1:
+            continue
+        primo = Fraction(random.choice((-1, 1)), d1)
+        resto = obiettivo_val / primo
+        if resto.denominator <= max_den and abs(resto.numerator) <= max(20, max_den * 3):
+            return [primo] + _fattorizza_valore(resto, num_fattori - 1, "frazioni", num_max, max_den)
+
+    fattori = [obiettivo_val] + [Fraction(1, 1) for _ in range(num_fattori - 1)]
+    random.shuffle(fattori)
+    return fattori
+
+
+def _genera_prodotto_libero(
+    schema_prod: dict,
+    tipo_effettivo: str,
+    parametri: dict,
+    max_den_globale: int,
+    mcm_corrente: int,
+    *,
+    mescola: bool,
+    escludi_zero: bool,
+    permissivo: bool,
+) -> tuple[dict, Fraction] | None:
+    """Genera un nodo prodotto con i suoi fattori casuali rispettando lo schema."""
+    fattori_schema = [
+        f for f in schema_prod.get("fattori", []) if isinstance(f, dict)
+    ] or [{"tipo": "termine"}, {"tipo": "termine"}]
+    num_max = parametri["num_max"]
+    max_den_nodo = max(2, parametri["max_den"], mcm_corrente)
+    tetto_prod = parametri["tetto_num_prod"] * (3 if permissivo else 1)
+
+    nodi_fattori: list[dict] = []
+    valore_acc = Fraction(1, 1)
+
+    for f_schema in fattori_schema:
+        ha_gruppo = _contiene_gruppi(f_schema)
+        if tipo_effettivo == "interi":
+            val_f = Fraction(casuale_intero(-num_max, num_max, escludi_zero=escludi_zero), 1)
+        else:
+            val_f = _estrai_valore_frazionario(
+                max_den_nodo,
+                num_max,
+                1,
+                escludi_zero=escludi_zero,
+                preferisci_semplici=ha_gruppo or len(fattori_schema) > 2,
+                includi_interi=permissivo,
+            )
+        valore_acc *= val_f
+        if abs(valore_acc.numerator) > tetto_prod:
+            return None
+        if tipo_effettivo == "frazioni":
+            if valore_acc.denominator > max_den_nodo:
+                return None
+            if math.lcm(mcm_corrente, valore_acc.denominator) > max_den_nodo:
+                return None
+
+        nodo_f = _genera_singolo_nodo_da_struttura(
+            f_schema,
+            val_f,
+            tipo_effettivo,
+            max_den_globale,
+            mescola=mescola,
+            escludi_zero=escludi_zero,
+        )
+        nodi_fattori.append(nodo_f)
+
+    if escludi_zero and valore_acc == 0:
+        return None
+    return prodotto(*nodi_fattori), valore_acc
+
+
+def _genera_prodotto_da_obiettivo(
+    schema_prod: dict,
+    obiettivo_val: Fraction,
+    tipo_effettivo: str,
+    parametri: dict,
+    max_den_globale: int,
+    *,
+    mescola: bool,
+    escludi_zero: bool,
+) -> dict:
+    """Costruisce un nodo prodotto il cui valore esatto coincide con ``obiettivo_val``."""
+    fattori_schema = [
+        f for f in schema_prod.get("fattori", []) if isinstance(f, dict)
+    ] or [{"tipo": "termine"}, {"tipo": "termine"}]
+    valori = _fattorizza_valore(
+        obiettivo_val,
+        len(fattori_schema),
+        tipo_effettivo,
+        parametri["num_max"],
+        max(2, parametri["max_den"], obiettivo_val.denominator),
+    )
+    nodi_fattori = [
+        _genera_singolo_nodo_da_struttura(
+            f_schema,
+            val_f,
+            tipo_effettivo,
+            max_den_globale,
+            mescola=mescola,
+            escludi_zero=escludi_zero,
+        )
+        for f_schema, val_f in zip(fattori_schema, valori)
+    ]
+    return prodotto(*nodi_fattori)
+
+
+def _genera_gruppo_fallback(
+    figli: list[dict],
+    obiettivo_val: Fraction,
+    tipo_effettivo: str,
+    parametri: dict,
+    max_den_globale: int,
+    *,
+    mescola: bool,
+    escludi_zero: bool,
+) -> list[dict]:
+    """Costruttore deterministico di riserva: preserva sempre tutti i figli richiesti."""
+    k = len(figli)
+    if k == 1:
+        return [
+            _genera_singolo_nodo_da_struttura(
+                figli[0],
+                obiettivo_val,
+                tipo_effettivo,
+                max_den_globale,
+                mescola=mescola,
+                escludi_zero=escludi_zero,
+            )
+        ]
+
+    indici_prod = [i for i, f in enumerate(figli) if f.get("tipo") == "prodotto"]
+    indici_non_prod = [i for i, f in enumerate(figli) if f.get("tipo") != "prodotto"]
+
+    step_den = obiettivo_val.denominator if tipo_effettivo == "frazioni" else 1
+    step = Fraction(1, step_den)
+    somma = Fraction(0, 1)
+    assegnati: dict[int, dict | Fraction] = {}
+
+    if indici_non_prod:
+        for idx_p in indici_prod:
+            fattori_s = [f for f in figli[idx_p].get("fattori", []) if isinstance(f, dict)] or [
+                {"tipo": "termine"}, {"tipo": "termine"}
+            ]
+            # Alterna segno per mantenere somma prossima a zero
+            val_p = step if len(assegnati) % 2 == 0 else -step
+            assegnati[idx_p] = _genera_prodotto_da_obiettivo(
+                figli[idx_p],
+                val_p,
+                tipo_effettivo,
+                parametri,
+                max_den_globale,
+                mescola=mescola,
+                escludi_zero=escludi_zero,
+            )
+            somma += val_p
+
+        for pos, idx_np in enumerate(indici_non_prod[:-1]):
+            val_i = step if (pos % 2 == 0) else -step
+            if pos == len(indici_non_prod) - 2 and obiettivo_val - (somma + val_i) == 0 and escludi_zero:
+                val_i += step
+            assegnati[idx_np] = val_i
+            somma += val_i
+
+        ultimo_idx = indici_non_prod[-1]
+        mancante = obiettivo_val - somma
+        if escludi_zero and mancante == 0:
+            if len(indici_non_prod) >= 2:
+                primo_np = indici_non_prod[0]
+                nuovo_np = Fraction(assegnati[primo_np]) + step  # type: ignore[arg-type]
+                if nuovo_np == 0:
+                    nuovo_np += step
+                    mancante -= 2 * step
+                else:
+                    mancante -= step
+                assegnati[primo_np] = nuovo_np
+            elif indici_prod:
+                primo_p = indici_prod[0]
+                nuovo_p = step * 2
+                assegnati[primo_p] = _genera_prodotto_da_obiettivo(
+                    figli[primo_p],
+                    nuovo_p,
+                    tipo_effettivo,
+                    parametri,
+                    max_den_globale,
+                    mescola=mescola,
+                    escludi_zero=escludi_zero,
+                )
+                mancante -= step
+        assegnati[ultimo_idx] = mancante
+    else:
+        for pos, idx_p in enumerate(indici_prod[:-1]):
+            val_p = step if pos % 2 == 0 else -step
+            assegnati[idx_p] = _genera_prodotto_da_obiettivo(
+                figli[idx_p],
+                val_p,
+                tipo_effettivo,
+                parametri,
+                max_den_globale,
+                mescola=mescola,
+                escludi_zero=escludi_zero,
+            )
+            somma += val_p
+        ultimo_p = indici_prod[-1]
+        mancante = obiettivo_val - somma
+        if escludi_zero and mancante == 0 and len(indici_prod) >= 2:
+            primo_p = indici_prod[0]
+            nuovo_p = step * 2
+            assegnati[primo_p] = _genera_prodotto_da_obiettivo(
+                figli[primo_p],
+                nuovo_p,
+                tipo_effettivo,
+                parametri,
+                max_den_globale,
+                mescola=mescola,
+                escludi_zero=escludi_zero,
+            )
+            somma += step
+            mancante = obiettivo_val - somma
+        assegnati[ultimo_p] = _genera_prodotto_da_obiettivo(
+            figli[ultimo_p],
+            mancante,
+            tipo_effettivo,
+            parametri,
+            max_den_globale,
+            mescola=mescola,
+            escludi_zero=escludi_zero,
+        )
+
+    vettore: list[dict] = []
+    for i in range(k):
+        item = assegnati[i]
+        if isinstance(item, dict):
+            vettore.append(item)
+        else:
+            vettore.append(
+                _genera_singolo_nodo_da_struttura(
+                    figli[i],
+                    item,
+                    tipo_effettivo,
+                    max_den_globale,
+                    mescola=mescola,
+                    escludi_zero=escludi_zero,
+                )
+            )
+    return vettore
+
+
+def _genera_gruppo_da_struttura(
+    schema: dict,
+    obiettivo_val: Fraction,
+    tipo_numero: str,
+    max_den_globale: int,
+    *,
+    mescola: bool,
+    escludi_zero: bool,
+) -> list[dict]:
+    """Genera i nodi figli di un gruppo rispettando esattamente struttura e somma."""
+    figli = _figli_gruppo_da_struttura(schema)
+    k = len(figli)
+    parametri = _parametri_struttura(schema, max_den_globale)
+    tipo_effettivo = (
+        "frazioni" if (tipo_numero == "frazioni" or obiettivo_val.denominator != 1) else "interi"
+    )
+
+    if k == 1:
+        return [
+            _genera_singolo_nodo_da_struttura(
+                figli[0],
+                obiettivo_val,
+                tipo_effettivo,
+                max_den_globale,
+                mescola=mescola,
+                escludi_zero=escludi_zero,
+            )
+        ]
+
+    num_max = parametri["num_max"]
+    max_den_nodo = max(2, parametri["max_den"], obiettivo_val.denominator)
+    applica_shuffle = parametri["applica_shuffle"] and bool(mescola)
+    contiene_sotto_gruppi = any(_contiene_gruppi(f) for f in figli)
+
+    indici_prod = [i for i, f in enumerate(figli) if f.get("tipo") == "prodotto"]
+    indici_non_prod = [i for i, f in enumerate(figli) if f.get("tipo") != "prodotto"]
+
+    for permissivo in (False, True):
+        tentativi = 350 if permissivo else 250
+        t_ult_num = parametri["tetto_num_ult"] * (3 if permissivo else 1)
+        t_ult_den = max_den_nodo * (2 if permissivo else 1)
+        soglia = parametri["soglia_segno"] * (2 if permissivo else 1)
+
+        for _ in range(tentativi):
+            prodotti_generati: dict[int, dict] = {}
+            somma_corrente = Fraction(0, 1)
+            mcm_corrente = max(1, obiettivo_val.denominator)
+            fallito = False
+
+            if indici_non_prod:
+                for idx_p in indici_prod:
+                    esito = _genera_prodotto_libero(
+                        figli[idx_p],
+                        tipo_effettivo,
+                        parametri,
+                        max_den_globale,
+                        mcm_corrente,
+                        mescola=mescola,
+                        escludi_zero=escludi_zero,
+                        permissivo=permissivo,
+                    )
+                    if esito is None:
+                        fallito = True
+                        break
+                    nodo_p, val_p = esito
+                    prodotti_generati[idx_p] = nodo_p
+                    somma_corrente += val_p
+                    mcm_corrente = math.lcm(mcm_corrente, val_p.denominator)
+                if fallito:
+                    continue
+
+                valori_non_prod: list[Fraction] = []
+                for idx_np in indici_non_prod[:-1]:
+                    ha_gruppo = figli[idx_np].get("tipo") == "gruppo"
+                    if tipo_effettivo == "interi":
+                        val_i = Fraction(
+                            casuale_intero(-num_max, num_max, escludi_zero=escludi_zero),
+                            1,
+                        )
+                    else:
+                        val_i = _estrai_valore_frazionario(
+                            max_den_nodo,
+                            num_max,
+                            mcm_corrente,
+                            escludi_zero=escludi_zero,
+                            preferisci_semplici=ha_gruppo,
+                            includi_interi=permissivo,
+                        )
+                    if abs(somma_corrente.numerator) > soglia:
+                        segno_voluto = -1 if somma_corrente.numerator > 0 else 1
+                        if (val_i > 0 and segno_voluto < 0) or (val_i < 0 and segno_voluto > 0):
+                            val_i = -val_i
+                    if tipo_effettivo == "frazioni" and math.lcm(mcm_corrente, val_i.denominator) > max_den_nodo:
+                        fallito = True
+                        break
+                    valori_non_prod.append(val_i)
+                    somma_corrente += val_i
+                    mcm_corrente = math.lcm(mcm_corrente, val_i.denominator)
+
+                if fallito:
+                    continue
+
+                mancante = obiettivo_val - somma_corrente
+                if escludi_zero and mancante == 0:
+                    continue
+                if tipo_effettivo == "interi":
+                    if mancante.denominator != 1:
+                        continue
+                    if abs(mancante.numerator) > t_ult_num:
+                        continue
+                else:
+                    if abs(mancante.numerator) > t_ult_num or mancante.denominator > t_ult_den:
+                        continue
+
+                valori_non_prod.append(mancante)
+                if applica_shuffle and len(valori_non_prod) > 1:
+                    random.shuffle(valori_non_prod)
+
+                mappa_non_prod = dict(zip(indici_non_prod, valori_non_prod))
+                vettore: list[dict] = []
+                for idx in range(k):
+                    if idx in prodotti_generati:
+                        vettore.append(prodotti_generati[idx])
+                    else:
+                        vettore.append(
+                            _genera_singolo_nodo_da_struttura(
+                                figli[idx],
+                                mappa_non_prod[idx],
+                                tipo_effettivo,
+                                max_den_globale,
+                                mescola=mescola,
+                                escludi_zero=escludi_zero,
+                            )
+                        )
+                # Mescola le posizioni dei nodi solo quando non esistono sotto-gruppi
+                # strutturati da mantenere nella posizione definita dall'albero.
+                if applica_shuffle and not contiene_sotto_gruppi:
+                    random.shuffle(vettore)
+                return vettore
+            else:
+                for idx_p in indici_prod[:-1]:
+                    esito = _genera_prodotto_libero(
+                        figli[idx_p],
+                        tipo_effettivo,
+                        parametri,
+                        max_den_globale,
+                        mcm_corrente,
+                        mescola=mescola,
+                        escludi_zero=escludi_zero,
+                        permissivo=permissivo,
+                    )
+                    if esito is None:
+                        fallito = True
+                        break
+                    nodo_p, val_p = esito
+                    prodotti_generati[idx_p] = nodo_p
+                    somma_corrente += val_p
+                    mcm_corrente = math.lcm(mcm_corrente, val_p.denominator)
+                if fallito:
+                    continue
+
+                mancante = obiettivo_val - somma_corrente
+                if escludi_zero and mancante == 0:
+                    continue
+                if abs(mancante.numerator) > t_ult_num or mancante.denominator > t_ult_den:
+                    continue
+
+                ultimo_idx = indici_prod[-1]
+                prodotti_generati[ultimo_idx] = _genera_prodotto_da_obiettivo(
+                    figli[ultimo_idx],
+                    mancante,
+                    tipo_effettivo,
+                    parametri,
+                    max_den_globale,
+                    mescola=mescola,
+                    escludi_zero=escludi_zero,
+                )
+                vettore = [prodotti_generati[idx] for idx in range(k)]
+                if applica_shuffle and not contiene_sotto_gruppi:
+                    random.shuffle(vettore)
+                return vettore
+
+    return _genera_gruppo_fallback(
+        figli,
+        obiettivo_val,
+        tipo_effettivo,
+        parametri,
+        max_den_globale,
+        mescola=mescola,
+        escludi_zero=escludi_zero,
+    )
+
+
+def _genera_singolo_nodo_da_struttura(
+    schema: dict,
+    obiettivo_val: Fraction,
+    tipo_numero: str,
+    max_den_globale: int,
+    *,
+    mescola: bool,
+    escludi_zero: bool,
+) -> dict:
+    """Costruisce un singolo nodo AST di ``metodi`` conforme allo schema ricorsivo."""
+    tipo = schema.get("tipo", "termine")
+    if tipo == "gruppo":
+        segno = -1 if int(schema.get("segno", 1)) < 0 else 1
+        obiettivo_interno = -obiettivo_val if segno < 0 else obiettivo_val
+        elementi = _genera_gruppo_da_struttura(
+            schema,
+            obiettivo_interno,
+            tipo_numero,
+            max_den_globale,
+            mescola=mescola,
+            escludi_zero=escludi_zero,
+        )
+        if schema.get("racchiudi_parentesi", True) is False and len(elementi) == 1 and segno > 0:
+            return elementi[0]
+        return gruppo(elementi, segno=segno)
+    if tipo == "prodotto":
+        parametri = _parametri_struttura(schema, max_den_globale)
+        tipo_eff = (
+            "frazioni" if (tipo_numero == "frazioni" or obiettivo_val.denominator != 1) else "interi"
+        )
+        return _genera_prodotto_da_obiettivo(
+            schema,
+            obiettivo_val,
+            tipo_eff,
+            parametri,
+            max_den_globale,
+            mescola=mescola,
+            escludi_zero=escludi_zero,
+        )
+    return numero(obiettivo_val)
+
+
+def genera_espressione_da_struttura(
+    struttura: dict,
+    tipo_numero: str = "interi",
+    max_den: int = 60,
+    mescola: bool = True,
+    obiettivo: int | Fraction | None = None,
+    escludi_zero: bool = True,
+) -> list[dict]:
+    """Genera un'espressione rispettando ricorsivamente una struttura AST ad albero.
+
+    Ogni nodo ``gruppo`` nello schema produce esattamente il numero di figli e
+    la struttura di prodotti/sottogruppi dichiarati nell'albero, mantenendo
+    invariata la posizione dei sottonodi strutturati e garantendo che la somma
+    algebrica esatta coincida con l'obiettivo estratto o richiesto.
+
+    Parametri:
+        struttura: dict - Schema ricorsivo serializzato da ``NodoTermine``.
+        tipo_numero: str - ``interi`` oppure ``frazioni``.
+        max_den: int - Denominatore massimo predefinito per le frazioni.
+        mescola: bool - Abilita il mescolamento dei termini foglia/valori.
+        obiettivo: int | Fraction | None - Risultato complessivo fissato, opzionale.
+        escludi_zero: bool - Se vero evita termini e obiettivi nulli.
+
+    Restituisce:
+        list[dict] - Vettore di nodi compatibile con ``metodi.calcoli`` e ``svolgimento``.
+    """
+    if not isinstance(struttura, dict) or struttura.get("tipo") not in ("gruppo", "prodotto", "termine"):
+        raise ValueError("struttura AST non valida per la generazione.")
+    if tipo_numero not in ("interi", "frazioni"):
+        raise ValueError("Il tipo di numero deve essere 'interi' o 'frazioni'.")
+    if isinstance(max_den, bool) or not isinstance(max_den, int) or max_den <= 1:
+        raise ValueError("max_den deve essere un intero maggiore di 1.")
+
+    parametri_radice = _parametri_struttura(struttura, max_den)
+    max_den_eff = max(2, parametri_radice["max_den"], max_den)
+
+    if obiettivo is None:
+        if tipo_numero == "interi":
+            obiettivo_val = Fraction(casuale_intero(-12, 12, escludi_zero=escludi_zero), 1)
+        else:
+            obiettivo_val = _estrai_valore_frazionario(
+                min(max_den_eff, 16) if _contiene_gruppi(struttura) else max_den_eff,
+                parametri_radice["num_max"],
+                1,
+                escludi_zero=escludi_zero,
+                preferisci_semplici=True,
+                includi_interi=False,
+            )
+    else:
+        if isinstance(obiettivo, bool) or not isinstance(obiettivo, (int, Fraction)):
+            raise ValueError("obiettivo deve essere un intero o una Fraction.")
+        obiettivo_val = Fraction(obiettivo)
+        if tipo_numero == "interi" and obiettivo_val.denominator != 1:
+            raise ValueError("In modalità interi l'obiettivo deve essere intero.")
+
+    tipo_radice = struttura.get("tipo")
+    if tipo_radice == "gruppo":
+        if struttura.get("racchiudi_parentesi", False):
+            return [
+                _genera_singolo_nodo_da_struttura(
+                    struttura,
+                    obiettivo_val,
+                    tipo_numero,
+                    max_den_eff,
+                    mescola=mescola,
+                    escludi_zero=escludi_zero,
+                )
+            ]
+        return _genera_gruppo_da_struttura(
+            struttura,
+            obiettivo_val,
+            tipo_numero,
+            max_den_eff,
+            mescola=mescola,
+            escludi_zero=escludi_zero,
+        )
+    return [
+        _genera_singolo_nodo_da_struttura(
+            struttura,
+            obiettivo_val,
+            tipo_numero,
+            max_den_eff,
+            mescola=mescola,
+            escludi_zero=escludi_zero,
+        )
+    ]
