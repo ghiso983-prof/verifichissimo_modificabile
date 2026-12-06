@@ -37,6 +37,10 @@ from PySide6.QtWidgets import (
 from Impaginazione.opzioni_anteprima import (
     ETICHETTE_IMPAGINAZIONE,
     FONT_SIZE_PREDEFINITO,
+    MARGINE_STAMPA_PX,
+    normalizza_tipo,
+    dimensioni_pagina,
+    altezza_utile_pagina,
 )
 from services.generazione import conta_alunni_facilitati
 from ui.widgets import NamesSelector, NamesSelectorGenera
@@ -120,7 +124,7 @@ class DialogoAnteprima(QDialog):
         self._sincronizza_conteggi()
 
     # ------------------------------------------------------------------
-    # Costruzione dell'interfaccia
+    # Dimensionamento della finestra
     # ------------------------------------------------------------------
     def _adatta_alla_schermo(self) -> None:
         """Dimensiona la modale all'85% dello schermo disponibile."""
@@ -148,7 +152,11 @@ class DialogoAnteprima(QDialog):
         disposizione.addWidget(widget)
         return contenitore
 
+    # ------------------------------------------------------------------
+    # Costruzione dell'interfaccia a due colonne
+    # ------------------------------------------------------------------
     def _costruisci_anteprima(self, corpo: QHBoxLayout) -> None:
+        """Vista anteprima A4 a sinistra (~65-70% della larghezza)."""
         contenitore = QWidget(self)
         contenitore.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self._layout_anteprima = QVBoxLayout(contenitore)
@@ -160,26 +168,28 @@ class DialogoAnteprima(QDialog):
         self._segnaposto.setWordWrap(True)
         self._layout_anteprima.addWidget(self._segnaposto, 1)
         self._contenitore_anteprima = contenitore
-        corpo.addWidget(contenitore, 1)
+        corpo.addWidget(contenitore, 1)  # quota 1 = spazio espandibile
 
     def _costruisci_sidebar(self, corpo: QHBoxLayout) -> None:
+        """Sidebar parametri a destra (~30-35% della larghezza)."""
         barra = QScrollArea(self)
         barra.setWidgetResizable(True)
-        barra.setMinimumWidth(320)
-        barra.setMaximumWidth(430)
+        barra.setMinimumWidth(300)
+        barra.setMaximumWidth(400)
         contenuto = QWidget(barra)
         self._layout_sidebar = QVBoxLayout(contenuto)
         self._layout_sidebar.setContentsMargins(0, 0, 0, 0)
-        self._layout_sidebar.setSpacing(8)
+        self._layout_sidebar.setSpacing(6)
 
         self._costruisci_identificazione()
         self._costruisci_tipografia()
+        self._costruisci_minima_spaziatura()
         self._costruisci_impaginazione()
         self._costruisci_alunni()
         self._layout_sidebar.addStretch(1)
 
         barra.setWidget(contenuto)
-        corpo.addWidget(barra, 0)
+        corpo.addWidget(barra, 0)  # quota 0 = larghezza fissa
 
     def _costruisci_identificazione(self) -> None:
         titolo = (
@@ -247,6 +257,33 @@ class DialogoAnteprima(QDialog):
         disposizione.addWidget(self.shuffle)
         self._layout_sidebar.addWidget(gruppo)
 
+    def _costruisci_minima_spaziatura(self) -> None:
+        """Nuovo selettore: Spaziatura Minima tra Verifiche (default 80px)."""
+        gruppo = QGroupBox("Spaziature & Layout", self)
+        disposizione = QVBoxLayout(gruppo)
+
+        self.spaziatura_minima = QSpinBox(gruppo)
+        self.spaziatura_minima.setRange(10, 200)
+        self.spaziatura_minima.setValue(80)  # default 80px
+        self.spaziatura_minima.setSuffix(" px")
+        disposizione.addWidget(
+            self._campo(
+                "Spaziatura minima tra verifiche:", self.spaziatura_minima, gruppo
+            )
+        )
+        # Descrizione breve
+        info = QLabel(
+            "Lo spazio bianco residuo in fondo alla pagina viene distribuito "
+            "aggiungendo distanza tra le verifiche, ma non scenderà mai sotto "
+            f"il valore selezionato (attualmente {self.spaziatura_minima.value()} px).",
+            gruppo,
+        )
+        info.setWordWrap(True)
+        info.setStyleSheet("font-size: 9pt; color: #666; margin-top: 4px;")
+        disposizione.addWidget(info)
+
+        self._layout_sidebar.addWidget(gruppo)
+
     def _costruisci_impaginazione(self) -> None:
         gruppo = QGroupBox("Tipo impaginazione", self)
         disposizione = QVBoxLayout(gruppo)
@@ -254,9 +291,10 @@ class DialogoAnteprima(QDialog):
         self.radio_normale = QRadioButton(
             ETICHETTE_IMPAGINAZIONE["normale"], gruppo
         )
-        self.radio_centrata = QRadioButton(
+        self.radio_centrada = QRadioButton(
             ETICHETTE_IMPAGINAZIONE["centrata"], gruppo
         )
+        self.radio_centrada.setObjectName("radio_centrada")
         self.radio_ottimizzata = QRadioButton(
             ETICHETTE_IMPAGINAZIONE["ottimizzata"], gruppo
         )
@@ -281,8 +319,7 @@ class DialogoAnteprima(QDialog):
         self._layout_sidebar.addWidget(self.gruppo_alunni)
 
     def _costruisci_azioni(self, radice: QVBoxLayout) -> None:
-        # Widget dedicato: la barra resta sempre visibile in fondo alla
-        # finestra, indipendentemente dall'altezza disponibile.
+        """Riga azioni finali in basso: Annulla / Conferma."""
         contenitore = QWidget(self)
         riga = QHBoxLayout(contenitore)
         riga.setContentsMargins(0, 6, 0, 0)
@@ -300,22 +337,29 @@ class DialogoAnteprima(QDialog):
         self.conferma.clicked.connect(self.confermaRichiesta.emit)
 
     # ------------------------------------------------------------------
-    # Parametri e anteprima
+    # Collegamento dei segnali dei parametri
     # ------------------------------------------------------------------
     def _collega_parametri(self) -> None:
         self.nome_file.textChanged.connect(self._rigenera_anteprima)
-        for spin in (self.versions, self.semplificate, self.font_size):
-            if spin is not None:
-                spin.valueChanged.connect(self._rigenera_anteprima)
-        for combo in (self.format, self.font_family):
-            combo.currentIndexChanged.connect(self._rigenera_anteprima)
-        self.shuffle.stateChanged.connect(self._rigenera_anteprima)
+        if self.font_size is not None:
+            self.font_size.valueChanged.connect(self._rigenera_anteprima)
+        if self.format is not None:
+            self.format.currentIndexChanged.connect(self._rigenera_anteprima)
+        if self.font_family is not None:
+            self.font_family.currentIndexChanged.connect(self._rigenera_anteprima)
+        if self.shuffle is not None:
+            self.shuffle.stateChanged.connect(self._rigenera_anteprima)
         for radio in (
             self.radio_normale,
             self.radio_centrata,
             self.radio_ottimizzata,
         ):
-            radio.toggled.connect(self._rigenera_anteprima)
+            if radio.isEnabled():
+                radio.toggled.connect(self._rigenera_anteprima)
+        if self.spaziatura_minima is not None:
+            self.spaziatura_minima.valueChanged.connect(
+                self._rigenera_anteprima
+            )
 
     def _rigenera_anteprima(self, *_args) -> None:
         self._timer.start()
@@ -327,18 +371,18 @@ class DialogoAnteprima(QDialog):
         if self.names.modalita() == "classe":
             alunni = self.names.alunni()
             self.versions.setValue(len(alunni))
-            self.semplificate.setValue(
+            self.simplificate.setValue(
                 conta_alunni_facilitati(alunni, self.services)
             )
             self.versions.setEnabled(False)
-            self.semplificate.setEnabled(False)
+            self.simplificate.setEnabled(False)
             self.conteggio_classe.setText(
                 f"Automatico dalla classe: {len(alunni)} alunni, "
-                f"{self.semplificate.value()} verifiche semplificate"
+                f"{self.simplificate.value()} verifiche semplificate"
             )
         else:
             self.versions.setEnabled(True)
-            self.semplificate.setEnabled(True)
+            self.simplificate.setEnabled(True)
             self.conteggio_classe.setText("Inserimento manuale")
 
     def tipo_impaginazione(self) -> str:

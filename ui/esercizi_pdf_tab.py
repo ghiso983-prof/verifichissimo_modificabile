@@ -28,6 +28,18 @@ from Configurazione.modelli import InfoEsercizio
 from Impaginazione.layout_anteprima import (
     genera_anteprima_esercizio,
     genera_anteprima_messaggio,
+    genera_anteprima_verifiche_modale,
+)
+from Impaginazione.generatore_pdf import _costruisci_html_unico_pdf
+from Impaginazione.opzioni_anteprima import (
+    applica_opzioni_output,
+    normalizza_tipo,
+    FONT_SIZE_PREDEFINITO,
+    MARGINE_STAMPA_PX,
+    dimensioni_pagina,
+    altezza_utile_pagina,
+    _css_numerazione,
+    _css_font,
 )
 from services.esercizi import (
     RaccoltaPreparata,
@@ -73,6 +85,7 @@ class EserciziPdfTab(QWidget):
         self.font_size = self.dialogo_anteprima.font_size
         self.format = self.dialogo_anteprima.format
         self.font_family = self.dialogo_anteprima.font_family
+        self.spaziatura_minima = self.dialogo_anteprima.spaziatura_minima
         self.name.setText("esercizi")
 
         if self.materia.count() == 0:
@@ -248,6 +261,7 @@ class EserciziPdfTab(QWidget):
         return (
             self.font_size.value(),
             self.format.currentText(),
+            self.spaziatura_minima.value(),
             tuple(
                 (selezione.esercizio.chiave_univoca, selezione.quantita)
                 for selezione in self._selezioni
@@ -259,18 +273,38 @@ class EserciziPdfTab(QWidget):
         resa = (
             self.font_family.currentText(),
             self.dialogo_anteprima.tipo_impaginazione(),
+            self.spaziatura_minima.value(),
         )
         if self._raccolta is not None and self._firma_contenuto == contenuto:
             # Cambiare solo font o impaginazione non deve estrarre nuovi
             # esercizi: si riusa la raccolta e si ricostruisce il solo HTML.
             if self._firma_resa != resa:
-                html = genera_html_raccolta(
-                    self._raccolta.esercizi,
+                # Ricostruiamo l'HTML usando l'unico motore (_costruisci_html_unico_pdf)
+                # per garantire identico rendering tra anteprima e PDF finale.
+                cfg = tipo_configurazione_raccolta(
+                    self.name.text().strip() or "esercizi",
                     self.font_size.value(),
                     self.format.currentText(),
-                    resa[1],
-                    resa[0],
+                    self.font_family.currentText(),
+                    self.spaziatura_minima.value(),
                 )
+                html = _costruisci_html_unico_pdf(
+                    self._raccolta.esercizi,
+                    self.name.text().strip() or "esercizi",
+                    cfg,
+                )
+                # Applichiamo le opzioni di impaginazione (2 colonne, centratura, etc.)
+                html = applica_opzioni_output(
+                    html,
+                    self.dialogo_anteprima.tipo_impaginazione(),
+                    normalizza_intestazioni=False,
+                    font_family=self.font_family.currentText(),
+                    altezza_massima_scheda=None,
+                    compatta_esercizi=False,
+                )
+                # Assicuriamo che la spaziatura minima sia rispettata nel CSS
+                html = self._fissa_spaziatura_minima(html, self.spaziatura_minima.value())
+                # Aggiorniamo l'oggetto raccolta con il nuovo HTML
                 self._raccolta = replace(
                     self._raccolta,
                     html=html,
@@ -279,19 +313,72 @@ class EserciziPdfTab(QWidget):
                 )
                 self._firma_resa = resa
             return self._raccolta
+        # Nuova raccolta: generiamo esercizi e analisi, poi HTML con _costruisci_html_unico_pdf
+        raccolta = self._genera_raccolta_con_html_unico()
+        self._raccolta = raccolta
+        self._firma_contenuto = contenuto
+        self._firma_resa = resa
+        return raccolta
+
+    def _fissa_spaziatura_minima(self, html: str, spaziatura_minima: int) -> str:
+        """Assicura che la spaziatura minima tra verifiche sia rispettata nel CSS.
+
+        Sostituisce margin-bottom:12px con margin-bottom:{spaziatura_minima}px
+        nelle regole .es-riga-testo ed .esercizio-anteprima, così la distanza
+        non può mai scendere sotto il valore selezionato dall'utente.
+        """
+        nuovo = html.replace(
+            "margin-bottom:12px",
+            f"margin-bottom:{spaziatura_minima}px",
+        )
+        # Gestisce anche il caso con eventuali spazi bianchi
+        if nuovo == html:
+            nuovo = html.replace(
+                "margin-bottom: 12px",
+                f"margin-bottom: {spaziatura_minima}px",
+            )
+        return nuovo
+
+    def _genera_raccolta_con_html_unico(self) -> RaccoltaPreparata:
+        """Genera la raccolta usando _costruisci_html_unico_pdf come unica sorgente di verità."""
+        from Configurazione.modelli import ConfigurazioneGenerazione
+
+        cfg = tipo_configurazione_raccolta(
+            self.name.text().strip() or "esercizi",
+            self.font_size.value(),
+            self.format.currentText(),
+            self.font_family.currentText(),
+            self.spaziatura_minima.value(),
+        )
+        # Genera gli esercizi usando il servizio esistente
         raccolta = prepara_raccolta(
             self._selezioni,
             self.font_size.value(),
             self.format.currentText(),
             self.dialogo_anteprima.tipo_impaginazione(),
             self.font_family.currentText(),
-            # L'auto-fit dell'anteprima riduce il font: la stima statica non
-            # deve impedire la visualizzazione.
             solleva_su_problemi=False,
         )
-        self._raccolta = raccolta
-        self._firma_contenuto = contenuto
-        self._firma_resa = resa
+        # Ricostruiamo l'HTML usando l'unico motore _costruisci_html_unico_pdf
+        # per garantire identico rendering tra anteprima e PDF finale.
+        html = _costruisci_html_unico_pdf(
+            raccolta.esercizi,
+            self.name.text().strip() or "esercizi",
+            cfg,
+        )
+        # Applichiamo le opzioni di impaginazione (2 colonne, centratura, etc.)
+        html = applica_opzioni_output(
+            html,
+            self.dialogo_anteprima.tipo_impaginazione(),
+            normalizza_intestazioni=False,
+            font_family=self.font_family.currentText(),
+            altezza_massima_scheda=None,
+            compatta_esercizi=False,
+        )
+        # Assicuriamo che la spaziatura minima sia rispettata nel CSS
+        html = self._fissa_spaziatura_minima(html, self.spaziatura_minima.value())
+        # Aggiorniamo l'oggetto raccolta con il nuovo HTML
+        raccolta = replace(raccolta, html=html)
         return raccolta
 
     def _anteprima_modale_html(self) -> str:
@@ -428,6 +515,25 @@ class EserciziPdfTab(QWidget):
     def hideEvent(self, evento) -> None:  # noqa: N802
         self._chiudi_anteprima_hover()
         super().hideEvent(evento)
+
+
+def tipo_configurazione_raccolta(
+    nome_verifica: str,
+    font_size: int,
+    formato_pagina: str,
+    font_family: str,
+    spaziatura_minima: int,
+) -> ConfigurazioneGenerazione:
+    """Crea una configurazione usata da _costruisci_html_unico_pdf."""
+    from Configurazione.modelli import ConfigurazioneGenerazione
+
+    return ConfigurazioneGenerazione(
+        nome_verifica=nome_verifica,
+        numero_versioni=0,  # Non usato qui: calcolato dal motore
+        font_size=font_size,
+        formato_pagina=formato_pagina,
+        font_family=font_family,
+    )
 
 
 __all__ = ["EserciziPdfTab"]

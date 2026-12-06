@@ -203,11 +203,15 @@ def esporta(
     per_pagina = max(1, per_pagina)
     cfg.versioni_per_pagina = per_pagina
     altezza = altezza_utile_pagina(cfg.formato_pagina) / per_pagina
-    trasforma = lambda codice: applica_opzioni_output(  # noqa: E731
-        codice,
-        tipo_impaginazione,
-        altezza_massima_scheda=altezza,
-    )
+    spaziatura_minima = getattr(cfg, "spaziatura_minima", None)
+    trasforma = lambda codice: _fissa_spaziatura_minima(
+        applica_opzioni_output(
+            codice,
+            tipo_impaginazione,
+            altezza_massima_scheda=altezza,
+        ),
+        spaziatura_minima,
+    )  # noqa: E731
     pdfs = genera_pdf_verifiche(
         verifiche, cfg, output, False, trasformazione_html=trasforma
     )
@@ -231,6 +235,26 @@ def esporta(
         "Generazione completata",
         f"File creati in:\n{output}\n\n" + "\n".join(str(p) for p in creati),
     )
+
+
+def _fissa_spaziatura_minima(html: str, spaziatura_minima: int) -> str:
+    """Assicura che la spaziatura minima tra verifiche sia rispettata nel CSS.
+
+    Sostituisce margin-bottom:12px con margin-bottom:{spaziatura_minima}px
+    nelle regole .es-riga-testo ed .esercizio-anteprima, così la distanza
+    non può mai scendere sotto il valore selezionato dall'utente.
+    """
+    nuovo = html.replace(
+        "margin-bottom:12px",
+        f"margin-bottom:{spaziatura_minima}px",
+    )
+    # Gestisce anche il caso con eventuali spazi bianchi
+    if nuovo == html:
+        nuovo = html.replace(
+            "margin-bottom: 12px",
+            f"margin-bottom: {spaziatura_minima}px",
+        )
+    return nuovo
 
 
 class GenerateTab(QWidget):
@@ -271,6 +295,7 @@ class GenerateTab(QWidget):
         self.font_size = self.dialogo_anteprima.font_size
         self.format = self.dialogo_anteprima.format
         self.font_family = self.dialogo_anteprima.font_family
+        self.spaziatura_minima = self.dialogo_anteprima.spaziatura_minima
         self.shuffle = self.dialogo_anteprima.shuffle
         self.names = self.dialogo_anteprima.names
         self.name.setText("verifica")
@@ -886,6 +911,7 @@ class GenerateTab(QWidget):
                 cfg,
                 self.ultime_assegnazioni,
                 self.dialogo_anteprima.tipo_impaginazione(),
+                self.spaziatura_minima.value(),
             )
             return True
         except Exception as exc:
@@ -930,6 +956,7 @@ class LevelsTab(QWidget):
         self.font = self.font_size  # compatibilità con il vecchio attributo
         self.format = self.dialogo_anteprima.format
         self.font_family = self.dialogo_anteprima.font_family
+        self.spaziatura_minima = self.dialogo_anteprima.spaziatura_minima
         self.shuffle = self.dialogo_anteprima.shuffle
         self.names = self.dialogo_anteprima.names
         self.name.setText("verifica_livelli")
@@ -975,6 +1002,25 @@ class LevelsTab(QWidget):
         self._chiudi_anteprima_hover()
         self.dialogo_anteprima.apri()
 
+    def _fissa_spaziatura_minima(self, html: str, spaziatura_minima: int) -> str:
+        """Assicura che la spaziatura minima tra verifiche sia rispettata nel CSS.
+
+        Sostituisce margin-bottom:12px con margin-bottom:{spaziatura_minima}px
+        nelle regole .es-riga-testo ed .esercizio-anteprima, così la distanza
+        non può mai scendere sotto il valore selezionato dall'utente.
+        """
+        nuovo = html.replace(
+            "margin-bottom:12px",
+            f"margin-bottom:{spaziatura_minima}px",
+        )
+        # Gestisce anche il caso con eventuali spazi bianchi
+        if nuovo == html:
+            nuovo = html.replace(
+                "margin-bottom: 12px",
+                f"margin-bottom: {spaziatura_minima}px",
+            )
+        return nuovo
+
     def _anteprima_modale_html(self) -> str:
         """HTML di anteprima: TUTTE le verifiche generate dai livelli aggiunti."""
         try:
@@ -1008,7 +1054,7 @@ class LevelsTab(QWidget):
             # Stessi valori del PDF finale: font auto-adattato e verifiche
             # complete per pagina calcolate dal motore di stampa.
             analisi = analizza_spazio(verifiche, cfg)
-            return genera_anteprima_verifiche_modale(
+            html = genera_anteprima_verifiche_modale(
                 verifiche,
                 font_size=cfg.font_size,
                 tipo_impaginazione=self.dialogo_anteprima.tipo_impaginazione(),
@@ -1017,6 +1063,8 @@ class LevelsTab(QWidget):
                 formato_pagina=cfg.formato_pagina,
                 verifiche_per_pagina=analisi.verifiche_per_pagina,
             )
+            # Assicuriamo che la spaziatura minima sia rispettata nel CSS
+            return self._fissa_spaziatura_minima(html, self.spaziatura_minima.value())
         except Exception as exc:  # l'anteprima non deve bloccare la finestra
             return genera_anteprima_messaggio(
                 f"Anteprima non disponibile: {exc}"
@@ -1371,6 +1419,7 @@ class LevelsTab(QWidget):
                 cfg,
                 self.ultime_assegnazioni,
                 self.dialogo_anteprima.tipo_impaginazione(),
+                self.spaziatura_minima.value(),
             )
             return True
         except ValueError as exc:

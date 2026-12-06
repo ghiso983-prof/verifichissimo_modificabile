@@ -180,7 +180,7 @@ _SCRIPT_ADATTAMENTO = """
 """
 
 
-def _css_numerazione() -> str:
+def _css_numerazione(spaziatura_minima: int | None = None) -> str:
     """Riga esercizio unica e numero mai separato dal quesito."""
     return (
         "<style id='opzioni-numerazione'>"
@@ -189,6 +189,9 @@ def _css_numerazione() -> str:
         "justify-content:space-between !important;"
         "align-items:baseline !important;width:100% !important;gap:12px;}"
         ".es-testo{flex:1 1 auto;min-width:0;}"
+        # Regola: testo inline dentro p, per evitare tag nuove righe
+        ".es-testo p,.testo-esercizio p,.es-riga p{display:inline !important;"
+        "margin:0 !important;padding:0 !important;}"
         ".es-testo>p{display:inline;margin:0;}"
         ".es-testo>p+p::before{content:' ';}"
         ".es-punteggio{white-space:nowrap;margin-left:10px;}"
