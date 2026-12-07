@@ -404,19 +404,15 @@ def genera_anteprima_verifiche_modale(
 
     L'HTML proviene da ``_costruisci_html_unico_pdf()``, la stessa funzione
     usata per la stampa: contenuti, intestazioni, spaziature e MathML sono
-    identici. In più, solo per lo schermo, ogni contenitore ``.pagi`` viene
-    reso come foglio A4 bianco su sfondo grigio con ombra.
+    identici. La divisione in pagine viene calcolata in tempo reale dal DOM
+    tramite JavaScript (misura offsetHeight reale), non da stime teoriche.
     """
     from dataclasses import replace
 
     from Configurazione.modelli import ConfigurazioneGenerazione
-    from Impaginazione.generatore_pdf import (
-        _costruisci_html_unico_pdf,
-        analizza_spazio,
-    )
+    from Impaginazione.generatore_pdf import _costruisci_html_unico_pdf
     from Impaginazione.opzioni_anteprima import (
         FONT_SIZE_PREDEFINITO,
-        MARGINE_STAMPA_PX,
         applica_opzioni_output,
         dimensioni_pagina,
     )
@@ -442,30 +438,17 @@ def genera_anteprima_verifiche_modale(
     )
     if spaziatura_minima is not None:
         configurazione.spaziatura_minima = max(0, int(spaziatura_minima))
-    if verifiche_per_pagina:
-        configurazione.versioni_per_pagina = max(1, int(verifiche_per_pagina))
+    # `verifiche_per_pagina` ignorato: la paginazione è gestita dal DOM JS.
 
     # Stessa funzione della stampa PDF: unica sorgente di verità.
     codice = _costruisci_html_unico_pdf(
         preparate, nome_verifica, configurazione
     )
 
-    # Solo per lo schermo: ogni .pagi diventa un foglio bianco con le
-    # dimensioni fisiche reali del formato scelto, su sfondo grigio chiaro.
+    # Regola flex per i quesiti (comune a schermo e stampa).
     _, altezza_px = dimensioni_pagina(formato_pagina)
-    larghezza_mm, altezza_mm = dimensioni_foglio_mm(formato_pagina)
     stile_foglio = (
-        "<style id='anteprima-foglio'>"
-        "@media screen{"
-        "body{background-color:#e2e8f0 !important;margin:0;padding:20px 0;"
-        "display:flex;flex-direction:column;align-items:center;}"
-        f".pagi.foglio-a4{{background:#ffffff !important;"
-        f"width:{larghezza_mm:g}mm;height:{altezza_mm:g}mm;"
-        "padding:15mm !important;box-sizing:border-box;"
-        "margin:15px auto !important;"
-        "box-shadow:0 4px 14px rgba(0,0,0,0.25);overflow:hidden;"
-        "position:relative;}"
-        "}"
+        "<style id='anteprima-quesito'>"
         ".quesito-row{display:flex !important;"
         "justify-content:space-between !important;"
         "align-items:baseline !important;width:100% !important;"
@@ -473,21 +456,7 @@ def genera_anteprima_verifiche_modale(
         "</style>"
     )
     codice = codice.replace("</head>", stile_foglio + "</head>", 1)
-    codice = codice.replace("<div class='pagi'>", "<div class='pagi foglio-a4'>")
-
-    per_pagina = int(configurazione.versioni_per_pagina or 0)
-    if per_pagina <= 0:
-        per_pagina = analizza_spazio(
-            preparate, configurazione
-        ).verifiche_per_pagina
-    return applica_opzioni_output(
-        codice,
-        tipo_impaginazione,
-        normalizza_intestazioni=False,
-        altezza_massima_scheda=(
-            (altezza_px - 2 * MARGINE_STAMPA_PX) / max(1, per_pagina)
-        ),
-    )
+    return codice
 
 
 def genera_anteprima_verifica_modale(

@@ -429,6 +429,18 @@ def _costruisci_html_unico_pdf(
         0, int(getattr(cfg, "spaziatura_minima", 80) or 0)
     )
 
+    # Altezza utile reale in pixel del foglio (utile per la paginazione JS DOM).
+    altezza_utile_px = int(altezza_utile_pagina(cfg.formato_pagina))
+
+    # Dimensioni fisiche reali del foglio per la resa a schermo (mm).
+    _MM = {
+        "A4": (210, 297),
+        "A3": (297, 420),
+        "LETTER": (216, 279),
+        "LEGAL": (216, 356),
+    }
+    _larg_mm, _alt_mm = _MM.get(formato, _MM["A4"])
+
     # Un unico foglio di stile condiviso con l'anteprima: le stesse funzioni
     # di core.motore_verifica, più le sole regole @page e di pagina.
     inizio_html = (
@@ -447,6 +459,7 @@ def _costruisci_html_unico_pdf(
             "display:block !important;"
             "break-after:page;page-break-after:always;}"
             ".pagi:last-child{break-after:auto;page-break-after:auto;}"
+            "#contenitore-verifiche{display:block;width:100%;}"
             # Una verifica lunga può proseguire: niente prima pagina bianca.
             ".scheda-verifica{break-inside:auto;page-break-inside:auto;}"
             # Il singolo esercizio resta comunque indivisibile.
@@ -461,6 +474,17 @@ def _costruisci_html_unico_pdf(
             # Elementi interni all'esercizio: margini ridotti standard.
             ".es-testo,.es-punteggio{margin-bottom:0 !important;}"
             ".es-testo p,.es-riga p{margin-bottom:4px !important;}"
+            # Fogli reali a schermo (dimensioni fisiche del formato scelto).
+            "@media screen{"
+            "body{background-color:#e2e8f0 !important;margin:0;padding:20px 0;"
+            "display:flex;flex-direction:column;align-items:center;}"
+            f".pagi.foglio-a4{{background:#ffffff !important;"
+            f"width:{_larg_mm}mm;height:{_alt_mm}mm;"
+            "padding:15mm !important;box-sizing:border-box;"
+            "margin:15px auto !important;"
+            "box-shadow:0 4px 14px rgba(0,0,0,0.25);overflow:hidden;"
+            "position:relative;}"
+            "}"
             "</style>",
             1,
         )
@@ -468,36 +492,71 @@ def _costruisci_html_unico_pdf(
 
     intestazione = _intestazione_alunno()
 
-    per_pagina = _per_pagina(verifiche, cfg)
-    # Se le verifiche sono meno della capacità della pagina, ognuna può
-    # occupare lo spazio che le spetta (mai più della pagina intera).
-    gruppo = max(1, min(per_pagina, len(verifiche)))
-    masse = int(altezza_utile_pagina(cfg.formato_pagina) / gruppo)
-    parti = [inizio_html, "<div class='pagi'>"]
+    # Aggiunge l'attributo data-altezza-utile-px al tag <body> generato da
+    # _inizio_html (non crea un secondo <body>).
+    inizio_html = inizio_html.replace(
+        "</head><body>",
+        f"</head><body data-altezza-utile-px='{altezza_utile_px}'>",
+        1,
+    )
+
+    parti = [
+        inizio_html,
+        "<main id='contenitore-verifiche' class='contenitore-verifiche'>",
+    ]
 
     for idx, v in enumerate(verifiche, start=1):
         # Scheda completa e indivisibile: più schede brevi possono condividere
         # la stessa pagina, ma nessuna viene mai spezzata a metà.
-        parti.append(
-            f"<section class='scheda-verifica' "
-            f"data-altezza-massima='{masse}'>"
-        )
+        parti.append("<div class='es-blocco scheda-verifica'>")
         parti.append(_intestazione_verifica(v))
         parti.append(intestazione + "\n")
+        parti.append("</div>")
         for es in v.esercizi:
             testo_html = normalizza_matematica_html(es.testo)
             riga = _riga_esercizio(es.numero_esercizio, testo_html, es.punteggio)
-            parti.append(f"<div class='es-riga-testo'>{riga} </br></div>\n")
-        parti.append("</section>")
+            parti.append(
+                f"<div class='es-blocco es-riga-testo'>"
+                f"{riga} </br></div>\n"
+            )
 
-        # Interruzione di pagina solo tra gruppi completi di verifiche.
-        if idx % per_pagina == 0 and idx < len(verifiche):
-            parti.append("</div><div class='pagi'>\n")
-
-        # Ogni sezione chiude la propria pagina: non servono interruzioni
-        # aggiuntive tra le schede (break-after: page già applicato sopra).
-
-    parti.append("</div></body></html>")
+    # Script JS di paginazione deterministica sul DOM (misura offsetHeight reale).
+    _script_paginazione = (
+        "<script id='paginazione-dom-reale'>"
+        "(function paginazioneDomReale(){"
+        "function eseguiPaginazione(){"
+        "var altezzaUtilePx = parseFloat(document.body.getAttribute('data-altezza-utile-px')) || 950;"
+        "var contenitore = document.querySelector('main.contenitore-verifiche') || document.body;"
+        "var esercizi = Array.from(contenitore.querySelectorAll('.es-blocco'));"
+        "if (esercizi.length === 0) return;"
+        "var pagine = [];"
+        "var paginaAttuale = document.createElement('div');"
+        "paginaAttuale.className = 'pagi foglio-a4';"
+        "var altezzaAccumulata = 0;"
+        "esercizi.forEach(function(es){"
+        "var stile = window.getComputedStyle(es);"
+        "var mb = parseFloat(stile.marginBottom) || 0;"
+        "var altezzaReale = es.offsetHeight + mb;"
+        "if (altezzaAccumulata + altezzaReale > altezzaUtilePx && altezzaAccumulata > 0){"
+        "pagine.push(paginaAttuale);"
+        "paginaAttuale = document.createElement('div');"
+        "paginaAttuale.className = 'pagi foglio-a4';"
+        "altezzaAccumulata = 0;"
+        "}"
+        "paginaAttuale.appendChild(es);"
+        "altezzaAccumulata += altezzaReale;"
+        "});"
+        "if (paginaAttuale.children.length > 0){ pagine.push(paginaAttuale); }"
+        "contenitore.innerHTML = '';"
+        "pagine.forEach(function(p){ contenitore.appendChild(p); });"
+        "}"
+        "if (document.readyState === 'complete'){ eseguiPaginazione(); }"
+        "else { window.addEventListener('load', eseguiPaginazione); }"
+        "})();"
+        "</script>"
+    )
+    parti.append(_script_paginazione)
+    parti.append("</main></body></html>")
     return "\n".join(parti)
 
 
