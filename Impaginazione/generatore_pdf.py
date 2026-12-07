@@ -428,7 +428,6 @@ def _costruisci_html_unico_pdf(
     spaziatura_minima = max(
         0, int(getattr(cfg, "spaziatura_minima", 80) or 0)
     )
-    altezza_utile = altezza_utile_pagina(formato)
 
     # Un unico foglio di stile condiviso con l'anteprima: le stesse funzioni
     # di core.motore_verifica, più le sole regole @page e di pagina.
@@ -439,14 +438,21 @@ def _costruisci_html_unico_pdf(
         ).replace(
             "</style>",
             f"@page {{ size: {formato_css}; margin: 15mm; }}"
-            ".pagi{break-after:page;page-break-after:always;}"
+            # --- Stampa: foglio = pagina, nessuna altezza forzata. ---
+            "@media print{"
+            "html,body{margin:0 !important;padding:0 !important;"
+            "min-height:0 !important;height:auto !important;}"
+            ".pagi{margin:0 !important;padding:0 !important;"
+            "min-height:0 !important;height:auto !important;"
+            "display:block !important;"
+            "break-after:page;page-break-after:always;}"
             ".pagi:last-child{break-after:auto;page-break-after:auto;}"
-            ".scheda-verifica{break-inside:avoid;page-break-inside:avoid;}"
-            # Riempimento del foglio: lo spazio residuo viene distribuito
-            # tra le schede; il margine garantisce il minimo selezionato.
-            ".pagi{display:flex;flex-direction:column;"
-            "justify-content:space-between;"
-            f"min-height:{altezza_utile}px;}}"
+            # Una verifica lunga può proseguire: niente prima pagina bianca.
+            ".scheda-verifica{break-inside:auto;page-break-inside:auto;}"
+            # Il singolo esercizio resta comunque indivisibile.
+            ".es-blocco,.es-riga-testo{break-inside:avoid;"
+            "page-break-inside:avoid;}"
+            "}"
             # Il selettore agisce SOLO sulla scheda verifica.
             f".scheda-verifica{{margin-bottom:{spaziatura_minima}px !important;}}"
             ".scheda-verifica:last-child{margin-bottom:0 !important;}"
