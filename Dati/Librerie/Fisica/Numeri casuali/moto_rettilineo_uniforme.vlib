@@ -1,0 +1,669 @@
+LIBRERIA moto_rettilineo_uniforme
+NOME "Moto Rettilineo Uniforme - Mimmo Corrado"
+DESCRIZIONE "Libreria Verifichissimo contenente gli esercizi sul Moto Rettilineo Uniforme tratti dalle schede didattiche del prof. Mimmo Corrado, generati con parametri fisici e valori numerici realistici."
+VERSIONE 1
+
+METODI ESTERNI
+  METODO casuale_intero DA metodi.generazione
+FINE METODI ESTERNI
+
+ESERCIZIO Conversione Velocita e Spazio Percorso
+DESCRIZIONE "Conversione della velocita da m/s a km/h e calcolo dello spazio percorso da un veicolo in moto rettilineo uniforme in un dato tempo."
+DIFFICOLTA livellobase
+DATI
+  tipo_veicolo = "automobile"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    v_ms = random.choice([15, 20, 25, 30, 35, 40, 50]) # m/s
+    t_min = random.choice([10, 15, 20, 30, 45, 60]) # min
+    
+    v_kmh = v_ms * 3.6
+    t_sec = t_min * 60
+    s_m = v_ms * t_sec
+    s_km = s_m / 1000.0
+    
+    testo = f"<p>Un'automobile viaggia alla velocità costante di <b>{v_ms} m/s</b>. Determinare la sua velocità in <b>km/h</b> e lo spazio percorso in <b>{t_min} minuti</b>.</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Conversione della velocità da m/s a km/h:<br>" \
+                f"<i>v</i> = {v_ms} m/s &middot; 3.6 = <b>{v_kmh:.1f} km/h</b></p>" \
+                f"<p>2) Conversione del tempo in secondi:<br>" \
+                f"&Delta;<i>t</i> = {t_min} min &middot; 60 s/min = {t_sec} s</p>" \
+                f"<p>3) Calcolo dello spazio percorso:<br>" \
+                f"&Delta;<i>s</i> = <i>v</i> &middot; &Delta;<i>t</i> = {v_ms} m/s &middot; {t_sec} s = {s_m:.0f} m = <b>{s_km:.2f} km</b></p>"
+    risultato = f"v = {v_kmh:.1f} km/h; s = {s_km:.2f} km ({s_m:.0f} m)"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Velocita Media Percorso a Due Tratti
+DESCRIZIONE "Calcolo della velocita media e del tempo totale per un percorso suddiviso in due tratti con velocita medie differenti."
+DIFFICOLTA livello1
+DATI
+  modo = "distanze_uguali"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    d1 = random.choice([120, 180, 240, 300]) # km
+    d2 = d1 if dati.get("modo") == "distanze_uguali" else random.choice([100, 150, 200, 250])
+    
+    v1 = random.choice([40, 50, 60, 80]) # km/h
+    v2 = random.choice([80, 90, 100, 120]) # km/h
+    
+    t1 = d1 / v1 # h
+    t2 = d2 / v2 # h
+    t_tot = t1 + t2
+    v_media = (d1 + d2) / t_tot
+    
+    testo = f"<p>Un'auto viaggia per <b>{d1} km</b> alla velocità media di <b>{v1} km/h</b> e per i successivi <b>{d2} km</b> alla velocità media di <b>{v2} km/h</b>. Calcola la velocità media durante l'intero percorso e il tempo totale impiegato.</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>Tempo impiegato nel primo tratto:<br>&Delta;<i>t</i><sub>1</sub> = {d1} km / {v1} km/h = {t1:.2f} h</p>" \
+                f"<p>Tempo impiegato nel secondo tratto:<br>&Delta;<i>t</i><sub>2</sub> = {d2} km / {v2} km/h = {t2:.2f} h</p>" \
+                f"<p>Tempo totale di viaggio:<br>&Delta;<i>t</i><sub>tot</sub> = {t1:.2f} h + {t2:.2f} h = <b>{t_tot:.2f} h</b></p>" \
+                f"<p>Velocità media dell'intero percorso:<br><i>v</i><sub>m</sub> = (<i>d</i><sub>1</sub> + <i>d</i><sub>2</sub>) / &Delta;<i>t</i><sub>tot</sub> = ({d1} + {d2}) km / {t_tot:.2f} h = <b>{v_media:.2f} km/h</b></p>"
+    risultato = f"v_m = {v_media:.2f} km/h; t_tot = {t_tot:.2f} h"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Confronto Velocita Gara tra Due Atleti
+DESCRIZIONE "Confronto tra le velocita medie di due corridori che percorrono distanze note in tempi espressi in minuti e secondi."
+DIFFICOLTA livello1
+DATI
+  esito = "variabile"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    # Atleta 1
+    s1 = random.choice([600, 800, 1000, 1200]) # m
+    t1_m = random.choice([2, 3, 4])
+    t1_s = random.choice([0, 15, 20, 30])
+    t1_tot = t1_m * 60 + t1_s # sec
+    v1 = s1 / t1_tot
+    
+    # Atleta 2
+    s2 = random.choice([500, 800, 1000, 1500]) # m
+    t2_m = random.choice([2, 3, 4, 5])
+    t2_s = random.choice([0, 10, 30, 45])
+    t2_tot = t2_m * 60 + t2_s
+    v2 = s2 / t2_tot
+    
+    if abs(v1 - v2) < 0.05:
+        esito_str = "I due atleti sono arrivati a pari merito (stessa velocità)."
+    elif v1 > v2:
+        esito_str = "Ha vinto il primo atleta (velocità maggiore)."
+    else:
+        esito_str = "Ha vinto il secondo atleta (velocità maggiore)."
+        
+    testo = f"<p>Due amici sostengono entrambi di aver vinto una gara di corsa: il primo ha percorso <b>{s1} m</b> in <b>{t1_m} min e {t1_s} s</b>, mentre il secondo ha percorso <b>{s2} m</b> in <b>{t2_m} min e {t2_s} s</b>. Chi ha vinto la gara?</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Tempo primo atleta: &Delta;<i>t</i><sub>1</sub> = {t1_m} &middot; 60 + {t1_s} = {t1_tot} s.<br>" \
+                f"Velocità primo atleta: <i>v</i><sub>1</sub> = {s1} m / {t1_tot} s = <b>{v1:.2f} m/s</b></p>" \
+                f"<p>2) Tempo secondo atleta: &Delta;<i>t</i><sub>2</sub> = {t2_m} &middot; 60 + {t2_s} = {t2_tot} s.<br>" \
+                f"Velocità secondo atleta: <i>v</i><sub>2</sub> = {s2} m / {t2_tot} s = <b>{v2:.2f} m/s</b></p>" \
+                f"<p><b>Conclusione:</b> {esito_str}</p>"
+    risultato = f"v1 = {v1:.2f} m/s; v2 = {v2:.2f} m/s -> {esito_str}"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Gara con Distanze e Tempi in Unita Miste
+DESCRIZIONE "Calcolo e confronto di velocita tra due corridori espressi in metri, km, minuti e secondi."
+DIFFICOLTA livello1
+DATI
+  tipo = "misti"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    s1_m = random.choice([600, 750, 900])
+    t1_min = random.choice([2, 3])
+    t1_sec = t1_min * 60
+    v1 = s1_m / t1_sec # m/s
+    
+    s2_km = random.choice([0.5, 0.8, 1.2])
+    s2_m = int(s2_km * 1000)
+    t2_sec = random.choice([90, 120, 150])
+    v2 = s2_m / t2_sec # m/s
+    
+    vincitore = "il primo amico" if v1 > v2 else ("il secondo amico" if v2 > v1 else "pari merito")
+    
+    testo = f"<p>Due amici confrontano le loro prestazioni: il primo ha percorso <b>{s1_m} m</b> in <b>{t1_min} minuti</b>, il secondo <b>{s2_km} km</b> in <b>{t2_sec} secondi</b>. Determinare chi ha viaggiato con velocità maggiore.</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>Velocità primo amico: <i>v</i><sub>1</sub> = {s1_m} m / ({t1_min} &middot; 60 s) = {s1_m} / {t1_sec} = <b>{v1:.2f} m/s</b></p>" \
+                f"<p>Velocità secondo amico: <i>v</i><sub>2</sub> = {s2_m} m / {t2_sec} s = <b>{v2:.2f} m/s</b></p>" \
+                f"<p>Confrontando i due valori: <b>{vincitore}</b> ha la velocità maggiore.</p>"
+    risultato = f"v1 = {v1:.2f} m/s, v2 = {v2:.2f} m/s. Esito: {vincitore}"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Moto a Tre Tappe con Sosta
+DESCRIZIONE "Calcolo del tempo totale e della velocita media per un percorso composto da un primo tratto a velocita costante, una sosta e un secondo tratto a piedi o in bici."
+DIFFICOLTA livello2
+DATI
+  scenario = "casa_scuola"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    v1 = random.choice([6, 9, 12]) # km/h
+    t1_min = random.choice([15, 20, 30]) # min
+    t_sosta_min = random.choice([5, 10]) # min
+    
+    s2_km = random.choice([1, 2]) # km
+    v2 = random.choice([4, 5, 6]) # km/h
+    
+    s1_km = v1 * (t1_min / 60.0)
+    t2_h = s2_km / v2
+    t2_min = t2_h * 60.0
+    
+    t_tot_min = t1_min + t_sosta_min + t2_min
+    t_tot_h = t_tot_min / 60.0
+    
+    s_tot_km = s1_km + s2_km
+    v_media = s_tot_km / t_tot_h
+    
+    testo = f"<p>Per andare da casa a scuola Marco si muove con una velocità costante di <b>{v1} km/h</b> per <b>{t1_min} minuti</b>, poi si ferma per <b>{t_sosta_min} minuti</b> dal fornaio e percorre l'ultimo tratto di <b>{s2_km} km</b> a una velocità di <b>{v2} km/h</b>. Determina il tempo totale impiegato e la velocità media sull'intero percorso.</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Distanza primo tratto: <i>s</i><sub>1</sub> = {v1} km/h &middot; ({t1_min}/60 h) = <b>{s1_km:.2f} km</b></p>" \
+                f"<p>2) Tempo terzo tratto: &Delta;<i>t</i><sub>3</sub> = {s2_km} km / {v2} km/h = {t2_h:.2f} h = <b>{t2_min:.1f} min</b></p>" \
+                f"<p>3) Tempo totale: &Delta;<i>t</i><sub>tot</sub> = {t1_min} + {t_sosta_min} + {t2_min:.1f} = <b>{t_tot_min:.1f} min</b> ({t_tot_h:.3f} h)</p>" \
+                f"<p>4) Velocità media: <i>v</i><sub>m</sub> = (<i>s</i><sub>1</sub> + <i>s</i><sub>2</sub>) / &Delta;<i>t</i><sub>tot</sub> = ({s1_km:.2f} + {s2_km}) / {t_tot_h:.3f} h = <b>{v_media:.2f} km/h</b></p>"
+    risultato = f"t_tot = {t_tot_min:.1f} min; v_m = {v_media:.2f} km/h"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Legge Oraria del MRU e Distanza Cumulata
+DESCRIZIONE "Calcolo della velocita costante, definizione della legge oraria e determinazione dello spazio percorso in un ampio intervallo temporale."
+DIFFICOLTA livello1
+DATI
+  veicolo = "auto"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    s1 = random.choice([300, 400, 500, 600]) # m
+    t1 = random.choice([8, 10, 12, 15]) # s
+    v = s1 / t1 # m/s
+    
+    t2_h = random.choice([1.0, 1.5, 2.0]) # ore
+    t2_s = t2_h * 3600 # sec
+    s2_m = v * t2_s
+    s2_km = s2_m / 1000.0
+    
+    testo = f"<p>Un'automobile in moto rettilineo uniforme percorre <b>{s1} m</b> in <b>{t1} s</b>. Quanto spazio percorre in <b>{t2_h} ore</b>?</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Calcolo della velocità: <i>v</i> = &Delta;<i>s</i> / &Delta;<i>t</i> = {s1} m / {t1} s = <b>{v:.2f} m/s</b></p>" \
+                f"<p>2) Legge oraria del moto: <i>s</i>(<i>t</i>) = {v:.2f} &middot; <i>t</i></p>" \
+                f"<p>3) Conversione del tempo: {t2_h} h = {t2_h} &middot; 3600 s = {t2_s:.0f} s</p>" \
+                f"<p>4) Spazio percorso: <i>s</i> = {v:.2f} m/s &middot; {t2_s:.0f} s = {s2_m:.0f} m = <b>{s2_km:.2f} km</b></p>"
+    risultato = f"v = {v:.2f} m/s; s = {s2_km:.2f} km"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Confronto Ciclisti con Variazione Percentuale Velocita
+DESCRIZIONE "Calcolo del tempo di percorrenza per un secondo ciclista avente una velocita maggiore di una certa percentuale rispetto al primo."
+DIFFICOLTA livello2
+DATI
+  percentuale = 10
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    d = random.choice([36, 45, 60, 90]) # km
+    t1 = random.choice([2, 3]) # h
+    v1 = d / t1 # km/h
+    
+    perc = random.choice([10, 15, 20, 25])
+    v2 = v1 * (1 + perc / 100.0)
+    
+    t2_h = d / v2
+    t2_min = t2_h * 60.0
+    
+    testo = f"<p>Un ciclista percorre a velocità costante <b>{d} km</b> in <b>{t1} ore</b>. Un secondo ciclista viaggia con una velocità maggiore del <b>{perc}%</b>. Quanto tempo impiega il secondo ciclista a percorrere la stessa distanza?</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Velocità primo ciclista: <i>v</i><sub>1</sub> = {d} km / {t1} h = <b>{v1:.1f} km/h</b></p>" \
+                f"<p>2) Velocità secondo ciclista: <i>v</i><sub>2</sub> = {v1:.1f} + ({perc}/100 &middot; {v1:.1f}) = <b>{v2:.2f} km/h</b></p>" \
+                f"<p>3) Tempo del secondo ciclista: &Delta;<i>t</i><sub>2</sub> = {d} km / {v2:.2f} km/h = {t2_h:.2f} h = <b>{t2_min:.1f} min</b></p>"
+    risultato = f"v2 = {v2:.2f} km/h; t2 = {t2_min:.1f} min ({t2_h:.2f} h)"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Quesito Grafico Retti dall Origine nel Diagramma Orario
+DESCRIZIONE "Domanda a scelta multipla sulla rappresentazione grafica di due moti con velocita differenti partiti dall origine."
+DIFFICOLTA livellobase
+DATI
+  argomento = "grafico_st_origine"
+FINE DATI
+CODICE
+def genera(dati):
+    testo = "<p>In un diagramma spazio-tempo, riferito a un moto rettilineo uniforme, due auto che sono partite con diversa velocità dall'origine del sistema di riferimento sono rappresentate da:</p>" \
+            "<ol type='A'>" \
+            "<li>Due rette parallele</li>" \
+            "<li>Due rette passanti per l'origine aventi diverso coefficiente angolare</li>" \
+            "<li>Due rette coincidenti</li>" \
+            "<li>Due rette con diverso punto di intersezione sull'asse degli spazi</li>" \
+            "</ol>"
+    soluzione = "<p><b>Risposta corretta: B</b></p>" \
+                "<p><i>Spiegazione:</i> Nel diagramma <i>s-t</i> la pendenza della retta (coefficiente angolare) rappresenta la velocità del corpo, mentre il punto di partenza all'istante <i>t</i> = 0 corrisponde all'intercetta con l'asse delle ordinate. Essendo entrambe partite dall'origine con velocità diverse, le rette passano per l'origine e hanno pendenze differenti.</p>"
+    risultato = "Opzione B (due rette per l'origine con diverso coeff. angolare)"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Quesito Grafico Retta non Passante per l Origine
+DESCRIZIONE "Domanda concettuale sul significato geometrico e fisico di una retta con intercetta non nulla nel diagramma spazio-tempo."
+DIFFICOLTA livellobase
+DATI
+  argomento = "intercetta_st"
+FINE DATI
+CODICE
+def genera(dati):
+    testo = "<p>Che cosa rappresenta in un diagramma orario (spazio-tempo) una retta che non passa per l'origine degli assi?</p>" \
+            "<ol type='A'>" \
+            "<li>Il moto di un corpo che non parte dall'origine del sistema di riferimento</li>" \
+            "<li>Il moto di un corpo che non parte da fermo</li>" \
+            "<li>Il moto di un corpo con traiettoria curva</li>" \
+            "<li>Una situazione fisicamente impossibile</li>" \
+            "</ol>"
+    soluzione = "<p><b>Risposta corretta: A</b></p>" \
+                "<p><i>Spiegazione:</i> L'intersezione della retta con l'asse verticale degli spazi (all'istante <i>t</i> = 0) rappresenta la posizione iniziale <i>s</i><sub>0</sub> del corpo. Se la retta non passa per l'origine, la posizione iniziale è diversa da zero (<i>s</i><sub>0</sub> &ne; 0).</p>"
+    risultato = "Opzione A (corpo che non parte dall'origine)"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Calcolo della Posizione con Posizione Iniziale
+DESCRIZIONE "Applicazione della legge oraria generale s(t) = s0 + v*t per determinare la posizione ad un determinato istante di tempo."
+DIFFICOLTA livello1
+DATI
+  unita = "metri"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    s0 = random.choice([50, 100, 125, 150, 200]) # m
+    v = random.choice([3, 4, 5, 6, 8]) # m/s
+    t = random.choice([8, 10, 12, 15]) # s
+    
+    s_tot = s0 + v * t
+    
+    testo = f"<p>Un corpo parte dalla posizione <b><i>s</i><sub>0</sub> = {s0} m</b> dall'origine del sistema di riferimento e si sposta con una velocità costante di <b>{v} m/s</b>. Qual è la sua posizione all'istante <b><i>t</i> = {t} s</b>?</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Legge oraria del moto: <i>s</i>(<i>t</i>) = <i>s</i><sub>0</sub> + <i>v</i> &middot; <i>t</i> = {s0} + {v} &middot; <i>t</i></p>" \
+                f"<p>2) Calcolo della posizione all'istante <i>t</i> = {t} s:<br>" \
+                f"<i>s</i>({t}) = {s0} + {v} m/s &middot; {t} s = {s0} + {v*t} = <b>{s_tot} m</b></p>"
+    risultato = f"s({t}) = {s_tot} m"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Distanza del Temporale tramite Velocita del Suono
+DESCRIZIONE "Determinazione della distanza di caduta di un fulmine conoscendo il ritardo con cui viene percepito il tuono e la velocita del suono."
+DIFFICOLTA livello1
+DATI
+  v_suono = 340
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    t_ritardo = random.choice([1.5, 2.0, 2.5, 3.0, 4.0, 5.0]) # s
+    v_s = 340 # m/s
+    d_m = v_s * t_ritardo
+    d_km = d_m / 1000.0
+    
+    testo = f"<p>Se vedi un fulmine e senti il tuono dopo <b>{t_ritardo} secondi</b>, a quale distanza ti trovi dal punto in cui è caduto il fulmine, sapendo che la velocità del suono nell'aria è circa <b>{v_s} m/s</b>?</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>Assumendo la propagazione del suono come un moto rettilineo uniforme (e trascurando il tempo di propagazione della luce):<br>" \
+                f"<i>d</i> = <i>v</i><sub>suono</sub> &middot; &Delta;<i>t</i> = {v_s} m/s &middot; {t_ritardo} s = <b>{d_m:.0f} m</b> (pari a <b>{d_km:.2f} km</b>)</p>"
+    risultato = f"d = {d_m:.0f} m ({d_km:.2f} km)"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Distanza in Linea d Aria tra Veicoli su Strade Ortogonali
+DESCRIZIONE "Applicazione del Teorema di Pitagora alle distanze percorse in moto rettilineo uniforme da due veicoli partiti da un incrocio ad angolo retto."
+DIFFICOLTA livello3
+DATI
+  veicoli = "auto"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    import math
+    v1 = random.choice([60, 90, 108]) # km/h
+    v2 = random.choice([80, 120, 144]) # km/h
+    t_min = random.choice([10, 15, 20, 30]) # min
+    t_h = t_min / 60.0
+    
+    d1 = v1 * t_h # km
+    d2 = v2 * t_h # km
+    distanza = math.sqrt(d1**2 + d2**2)
+    
+    testo = f"<p>Due automobili viaggiano di moto uniforme lungo due strade rettilinee formanti tra loro un angolo retto. Calcolare a quale distanza, in linea d'aria, si trovano dopo <b>{t_min} minuti</b>, supponendo che siano partite nello stesso istante dall'incrocio con velocità di <b>{v1} km/h</b> e <b>{v2} km/h</b>.</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Spazio percorso dalla prima auto in {t_min} min ({t_h:.2f} h):<br>" \
+                f"<i>d</i><sub>1</sub> = {v1} km/h &middot; {t_h:.2f} h = {d1:.1f} km</p>" \
+                f"<p>2) Spazio percorso dalla seconda auto:<br>" \
+                f"<i>d</i><sub>2</sub> = {v2} km/h &middot; {t_h:.2f} h = {d2:.1f} km</p>" \
+                f"<p>3) Distanza in linea d'aria (ipotenusa del triangolo rettangolo):<br>" \
+                f"<i>d</i> = &radic;(<i>d</i><sub>1</sub><sup>2</sup> + <i>d</i><sub>2</sub><sup>2</sup>) = &radic;({d1:.1f}<sup>2</sup> + {d2:.1f}<sup>2</sup>) = &radic;({d1**2 + d2**2:.1f}) = <b>{distanza:.2f} km</b></p>"
+    risultato = f"d = {distanza:.2f} km"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Ricostruzione della Legge Oraria da Due Punti
+DESCRIZIONE "Determinazione dell equazione del moto rettilineo uniforme s(t) = s0 + v*t nota la posizione ad due differenti istanti temporali."
+DIFFICOLTA livello2
+DATI
+  punti = "casuali"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    t1 = random.choice([2, 3, 4]) # s
+    t2 = t1 + random.choice([4, 5, 6]) # s
+    
+    s1 = random.choice([15, 18, 20, 24]) # m
+    v = random.choice([3, 4, 5]) # m/s
+    s2 = s1 + v * (t2 - t1)
+    
+    s0 = s1 - v * t1
+    t3 = t2 + random.choice([2, 4, 5])
+    s3 = s0 + v * t3
+    
+    testo = f"<p>Determina la legge oraria del moto rettilineo uniforme di un corpo, sapendo che all'istante <b><i>t</i><sub>1</sub> = {t1} s</b> si trova in posizione <b><i>s</i><sub>1</sub> = {s1} m</b> e all'istante <b><i>t</i><sub>2</sub> = {t2} s</b> si trova in posizione <b><i>s</i><sub>2</sub> = {s2} m</b>. Determina poi la posizione raggiunta all'istante <b><i>t</i><sub>3</sub> = {t3} s</b>.</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Calcolo della velocità costante:<br>" \
+                f"<i>v</i> = (&Delta;<i>s</i>) / (&Delta;<i>t</i>) = ({s2} - {s1}) / ({t2} - {t1}) = {s2 - s1} / {t2 - t1} = <b>{v:.1f} m/s</b></p>" \
+                f"<p>2) Calcolo della posizione iniziale <i>s</i><sub>0</sub>:<br>" \
+                f"<i>s</i><sub>1</sub> = <i>s</i><sub>0</sub> + <i>v</i> &middot; <i>t</i><sub>1</sub> &rArr; {s1} = <i>s</i><sub>0</sub> + {v} &middot; {t1} &rArr; <i>s</i><sub>0</sub> = <b>{s0} m</b></p>" \
+                f"<p>3) Legge oraria del moto: <b><i>s</i>(<i>t</i>) = {s0} + {v} &middot; <i>t</i></b></p>" \
+                f"<p>4) Posizione all'istante <i>t</i><sub>3</sub> = {t3} s:<br>" \
+                f"<i>s</i>({t3}) = {s0} + {v} &middot; {t3} = <b>{s3} m</b></p>"
+    risultato = f"s(t) = {s0} + {v}t; s({t3}) = {s3} m"
+    return [testo, soluzione, result] if False else [testo, soluzione, f"s(t) = {s0} + {v}t; s({t3}) = {s3} m"]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Analisi di un Diagramma Orario a Tratti
+DESCRIZIONE "Analisi didattica di un grafico spazio-tempo suddiviso in tratti con moto uniforme in avanti, sosta e moto uniforme all indietro."
+DIFFICOLTA livello2
+DATI
+  grafico = "tre_tratti"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    s_in = random.choice([10, 12, 15]) # m
+    s_mid = random.choice([4, 5, 6]) # m
+    s_fin = random.choice([10, 12, 14]) # m
+    
+    t1 = 5 # s
+    t2 = 10 # s
+    t3 = 14 # s
+    
+    v1 = (s_mid - s_in) / float(t1) # m/s (negativa)
+    v2 = 0.0
+    v3 = (s_fin - s_mid) / float(t3 - t2) # m/s (positiva)
+    
+    testo = f"<p>Descrivi il moto di un corpo rappresentato dal seguente diagramma orario a tre tratti:<br>" \
+            f"&bull; Tratto AB: da (<i>t</i>=0 s, <i>s</i>={s_in} m) a (<i>t</i>={t1} s, <i>s</i>={s_mid} m)<br>" \
+            f"&bull; Tratto BC: da (<i>t</i>={t1} s, <i>s</i>={s_mid} m) a (<i>t</i>={t2} s, <i>s</i>={s_mid} m)<br>" \
+            f"&bull; Tratto CD: da (<i>t</i>={t2} s, <i>s</i>={s_mid} m) a (<i>t</i>={t3} s, <i>s</i>={s_fin} m)<br>" \
+            f"Calcola le velocità nei singoli tratti.</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p><b>Tratto AB:</b> Il corpo parte a {s_in} m e si avvicina all'origine arrestandosi a {s_mid} m. Velocità: <i>v</i><sub>AB</sub> = ({s_mid} - {s_in}) / {t1} = <b>{v1:.2f} m/s</b>.</p>" \
+                f"<p><b>Tratto BC:</b> Il corpo rimane fermo a {s_mid} m per {t2 - t1} secondi. Velocità: <i>v</i><sub>BC</sub> = <b>0 m/s</b>.</p>" \
+                f"<p><b>Tratto CD:</b> Il corpo riparte allontanandosi dall'origine fino a {s_fin} m. Velocità: <i>v</i><sub>CD</sub> = ({s_fin} - {s_mid}) / ({t3} - {t2}) = <b>{v3:.2f} m/s</b>.</p>"
+    risultato = f"v_AB = {v1:.2f} m/s; v_BC = 0 m/s; v_CD = {v3:.2f} m/s"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Legge Oraria da Diagramma Orario Grafico
+DESCRIZIONE "Ricavo della legge oraria s(t) = s0 + v*t a partire dai dati letti su un grafico s-t (pendenza positiva o negativa)."
+DIFFICOLTA livello2
+DATI
+  pendenza = "positiva"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    s0 = random.choice([60, 100, 120]) # m
+    verso = random.choice([1, -1]) if dati.get("pendenza") == "variabile" else (1 if dati.get("pendenza") == "positiva" else -1)
+    
+    t1 = random.choice([2, 3]) # s
+    delta_s = random.choice([40, 60, 80]) * verso
+    s1 = s0 + delta_s
+    v = delta_s / t1
+    
+    segno_str = "+" if v >= 0 else "-"
+    abs_v = abs(v)
+    
+    testo = f"<p>Determina la legge oraria del moto rappresentato in un diagramma orario sapendo che passa per il punto iniziale <i>A</i>(0 s, {s0} m) e per il punto <i>B</i>({t1} s, {s1} m).</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Posizione iniziale: <i>s</i><sub>0</sub> = {s0} m</p>" \
+                f"<p>2) Calcolo della velocità: <i>v</i> = (<i>s</i><sub>1</sub> - <i>s</i><sub>0</sub>) / &Delta;<i>t</i> = ({s1} - {s0}) / {t1} = <b>{v:.1f} m/s</b></p>" \
+                f"<p>3) Legge oraria: <b><i>s</i>(<i>t</i>) = {s0} {segno_str} {abs_v:.1f} &middot; <i>t</i></b></p>"
+    risultato = f"s(t) = {s0} {segno_str} {abs_v:.1f}t"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Punti per il Tracciamento del Diagramma Orario
+DESCRIZIONE "Determinazione delle coordinate di due punti utili a tracciare la retta del diagramma orario s-t data l equazione s(t)."
+DIFFICOLTA livello1
+DATI
+  equazione = "generica"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    s0 = random.choice([20, 50, 100])
+    v = random.choice([30, 40, 50])
+    segno = random.choice([1, -1])
+    
+    segno_txt = "+" if segno > 0 else "-"
+    t1 = random.choice([1, 2])
+    s1 = s0 + segno * v * t1
+    
+    testo = f"<p>Determina due punti utili per tracciare il diagramma orario del moto avente legge oraria <b><i>s</i>(<i>t</i>) = {s0} {segno_txt} {v} &middot; <i>t</i></b> (con <i>s</i> in metri e <i>t</i> in secondi).</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>Per tracciare la retta nel piano <i>s-t</i> calcoliamo le posizioni in due istanti temporali:</p>" \
+                f"<p>&bull; Per <i>t</i> = 0 s: <i>s</i>(0) = {s0} {segno_txt} {v}&middot;(0) = <b>{s0} m</b> &rarr; Punto A(0, {s0})</p>" \
+                f"<p>&bull; Per <i>t</i> = {t1} s: <i>s</i>({t1}) = {s0} {segno_txt} {v}&middot;({t1}) = <b>{s1} m</b> &rarr; Punto B({t1}, {s1})</p>"
+    risultato = f"A(0, {s0}), B({t1}, {s1})"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Confronto Tempi di Viaggio su Percorso Fisso
+DESCRIZIONE "Calcolo della differenza nel tempo di percorrenza tra due automobilisti che viaggiano a velocita medie differenti sullo stesso tragitto."
+DIFFICOLTA livello2
+DATI
+  distanza_km = 120
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    d = random.choice([100, 120, 150, 180]) # km
+    vA = random.choice([80, 90, 100]) # km/h
+    vB = random.choice([60, 70, 75]) # km/h
+    
+    tA = d / float(vA) # h
+    tB = d / float(vB) # h
+    delta_t_h = tB - tA
+    delta_t_min = delta_t_h * 60.0
+    
+    testo = f"<p>Due automobilisti devono effettuare un percorso di <b>{d} km</b>. L'automobilista A viaggia alla velocità media di <b>{vA} km/h</b>, mentre l'automobilista B viaggia a <b>{vB} km/h</b>. Quanto tempo in più impiega l'automobilista B rispetto ad A?</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Tempo impiegato dall'automobilista A: &Delta;<i>t</i><sub>A</sub> = {d} / {vA} = <b>{tA:.2f} h</b></p>" \
+                f"<p>2) Tempo impiegato dall'automobilista B: &Delta;<i>t</i><sub>B</sub> = {d} / {vB} = <b>{tB:.2f} h</b></p>" \
+                f"<p>3) Differenza di tempo: &Delta;<i>t</i> = {tB:.2f} h - {tA:.2f} h = <b>{delta_t_h:.2f} h</b> = <b>{delta_t_min:.1f} minuti</b></p>"
+    risultato = f"delta_t = {delta_t_min:.1f} min ({delta_t_h:.2f} h)"
+    return [testo, solution] if False else [testo, soluzione, f"delta_t = {delta_t_min:.1f} min ({delta_t_h:.2f} h)"]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Studio Completo di una Legge Oraria con Traguardo
+DESCRIZIONE "Quesito a piu punti per calcolare spazio percorso, posizione rispetto all origine e istante di raggiungimento del traguardo."
+DIFFICOLTA livello2
+DATI
+  traguardo_m = 200
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    s0 = random.choice([10, 20, 30]) # m
+    v = random.choice([5, 10, 12, 15]) # m/s
+    t1 = random.choice([8, 10, 12]) # s
+    s_traguardo = random.choice([150, 200, 250, 300]) # m
+    
+    s_percorso_t1 = v * t1
+    s_pos_t1 = s0 + v * t1
+    t_traguardo = (s_traguardo - s0) / float(v)
+    
+    testo = f"<p>Il moto rettilineo uniforme di un corpo è definito dall'equazione <b><i>s</i>(<i>t</i>) = {s0} + {v} &middot; <i>t</i></b> (con <i>s</i> in metri e <i>t</i> in secondi). Determina:<br>" \
+            f"1) Lo spazio percorso dal corpo in {t1} s;<br>" \
+            f"2) La posizione in cui si trova dopo {t1} s dall'origine;<br>" \
+            f"3) L'istante in cui raggiunge un traguardo posto a {s_traguardo} m dall'origine.</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Spazio percorso in {t1} s: &Delta;<i>s</i> = <i>v</i> &middot; <i>t</i> = {v} m/s &middot; {t1} s = <b>{s_percorso_t1} m</b></p>" \
+                f"<p>2) Posizione rispetto all'origine: <i>s</i>({t1}) = {s0} + {s_percorso_t1} = <b>{s_pos_t1} m</b></p>" \
+                f"<p>3) Istante per il traguardo ({s_traguardo} m):<br>" \
+                f"{s_traguardo} = {s0} + {v} &middot; <i>t</i> &rArr; {v} &middot; <i>t</i> = {s_traguardo - s0} &rArr; <i>t</i> = {s_traguardo - s0} / {v} = <b>{t_traguardo:.1f} s</b></p>"
+    risultato = f"1) {s_percorso_t1} m; 2) {s_pos_t1} m; 3) t = {t_traguardo:.1f} s"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Incrocio tra Due Veicoli con Partenza Differita
+DESCRIZIONE "Calcolo del tempo e della posizione di incrocio tra due veicoli che partono da due citta a distanza nota in istanti differenti."
+DIFFICOLTA livello3
+DATI
+  citta = "Bari_Pescara"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    vA = random.choice([100, 120, 130]) # km/h auto
+    vB = random.choice([80, 90, 100]) # km/h moto
+    t_ritardo_min = random.choice([10, 30]) # min
+    t_ritardo_h = t_ritardo_min / 60.0
+    
+    D = random.choice([280, 300, 375]) # km
+    
+    sA0 = vA * t_ritardo_h # km percorsi da A prima che B parta
+    
+    # Incontro: sA0 + vA*t = D - vB*t  => (vA+vB)*t = D - sA0 => t = (D - sA0)/(vA+vB)
+    t_incontro_da_B_h = (D - sA0) / float(vA + vB)
+    t_incontro_da_B_min = t_incontro_da_B_h * 60.0
+    
+    t_incontro_da_A_min = t_incontro_da_B_min + t_ritardo_min
+    s_incontro_da_A = sA0 + vA * t_incontro_da_B_h
+    
+    testo = f"<p>Un'auto parte dalla città A verso la città B alla velocità di <b>{vA} km/h</b>. Dopo <b>{t_ritardo_min} minuti</b>, dalla città B parte una moto verso A alla velocità di <b>{vB} km/h</b>. Sapendo che le due città distano <b>{D} km</b>, determina:<br>" \
+            f"1) Dopo quanto tempo dalla sua partenza la moto incrocia l'auto;<br>" \
+            f"2) Dopo quanto tempo dalla sua partenza l'auto incrocia la moto;<br>" \
+            f"3) In quale punto del percorso (distanza da A) si incrociano.</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Spazio percorso dall'auto prima che parta la moto:<br>" \
+                f"<i>s</i><sub>A0</sub> = {vA} km/h &middot; ({t_ritardo_min}/60 h) = {sA0:.1f} km</p>" \
+                f"<p>2) Scelta dell'origine dei tempi all'istante di partenza della moto:<br>" \
+                f"<i>s</i><sub>A</sub>(<i>t</i>) = {sA0:.1f} + {vA} &middot; <i>t</i><br>" \
+                f"<i>s</i><sub>B</sub>(<i>t</i>) = {D} - {vB} &middot; <i>t</i></p>" \
+                f"<p>3) Uguagliando le posizioni: {sA0:.1f} + {vA}<i>t</i> = {D} - {vB}<i>t</i> &rArr; ({vA}+{vB})<i>t</i> = {D - sA0:.1f}<br>" \
+                f"<i>t</i> = {D - sA0:.1f} / {vA + vB} = <b>{t_incontro_da_B_h:.2f} h</b> (pari a <b>{t_incontro_da_B_min:.1f} min</b>)</p>" \
+                f"<p>4) Tempo dalla partenza dell'auto: &Delta;<i>t</i><sub>A</sub> = {t_incontro_da_B_min:.1f} + {t_ritardo_min} = <b>{t_incontro_da_A_min:.1f} min</b></p>" \
+                f"<p>5) Distanza da A: <i>s</i> = {sA0:.1f} + {vA} &middot; {t_incontro_da_B_h:.2f} h = <b>{s_incontro_da_A:.1f} km</b></p>"
+    risultato = f"t_moto = {t_incontro_da_B_min:.1f} min; t_auto = {t_incontro_da_A_min:.1f} min; pos = {s_incontro_da_A:.1f} km da A"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Inseguimento tra Due Atleti con Distacco e Ritardo
+DESCRIZIONE "Calcolo del tempo di inseguimento e dello spazio percorso quando un secondo corridore parte dietro al primo con un ritardo temporale."
+DIFFICOLTA livello3
+DATI
+  ritardo_sec = 0
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    distacco_m = random.choice([16, 20, 30]) # m
+    v_mario = random.choice([7, 8]) # m/s (corridore davanti)
+    v_franco = random.choice([9, 10]) # m/s (corridore dietro)
+    
+    t_ritardo = random.choice([0, 4, 5]) # s
+    
+    # Vantaggio iniziale di Mario quando Franco parte:
+    s_mario_0 = distacco_m + v_mario * t_ritardo
+    
+    # Franco raggiunge Mario: v_franco * t = s_mario_0 + v_mario * t => (v_franco - v_mario)*t = s_mario_0
+    t_inseguimento_franco = s_mario_0 / float(v_franco - v_mario)
+    s_percorso_franco = v_franco * t_inseguimento_franco
+    
+    testo = f"<p>Due atleti Mario e Franco stanno facendo una corsa. Franco parte <b>{distacco_m} m</b> dietro a Mario correndo alla velocità di <b>{v_franco} m/s</b>" + \
+            (f" con un ritardo di <b>{t_ritardo} s</b> rispetto a Mario" if t_ritardo > 0 else "") + \
+            f". Se Mario corre alla velocità di <b>{v_mario} m/s</b>, dopo quanto tempo Franco raggiunge Mario? Qual è lo spazio percorso da Franco?</p>"
+            
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Vantaggio iniziale di Mario al momento della partenza di Franco:<br>" \
+                f"<i>s</i><sub>0</sub> = {distacco_m} m" + (f" + ({v_mario} m/s &middot; {t_ritardo} s) = {s_mario_0} m" if t_ritardo > 0 else f" = {s_mario_0} m") + f"</p>" \
+                f"<p>2) Leggi orarie dalla partenza di Franco:<br>" \
+                f"<i>s</i><sub>Franco</sub>(<i>t</i>) = {v_franco} &middot; <i>t</i><br>" \
+                f"<i>s</i><sub>Mario</sub>(<i>t</i>) = {s_mario_0} + {v_mario} &middot; <i>t</i></p>" \
+                f"<p>3) Uguagliando le posizioni: {v_franco}<i>t</i> = {s_mario_0} + {v_mario}<i>t</i> &rArr; ({v_franco} - {v_mario})<i>t</i> = {s_mario_0}<br>" \
+                f"<i>t</i> = {s_mario_0} / {v_franco - v_mario} = <b>{t_inseguimento_franco:.1f} s</b></p>" \
+                f"<p>4) Spazio percorso da Franco: <i>s</i> = {v_franco} m/s &middot; {t_inseguimento_franco:.1f} s = <b>{s_percorso_franco:.1f} m</b></p>"
+    risultato = f"t = {t_inseguimento_franco:.1f} s; s_franco = {s_percorso_franco:.1f} m"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Inseguimento tra Auto e Moto con Orari di Partenza
+DESCRIZIONE "Calcolo dell orario e della posizione in cui una moto raggiunge un auto partita in anticipo su una stessa strada."
+DIFFICOLTA livello3
+DATI
+  orario_partenza = "10:30"
+FINE DATI
+CODICE
+def genera(dati):
+    import random
+    v_auto = random.choice([50, 60, 70]) # km/h
+    v_moto = random.choice([80, 90, 100]) # km/h
+    
+    t_anticipo_h = 1.0 # 1 ora di differenza (es. 10:30 e 11:30)
+    s_vantaggio_auto = v_auto * t_anticipo_h # km
+    
+    # Incontro: v_moto * t = s_vantaggio_auto + v_auto * t
+    t_moto_h = s_vantaggio_auto / float(v_moto - v_auto)
+    t_auto_h = t_moto_h + t_anticipo_h
+    s_incontro_km = v_moto * t_moto_h
+    
+    testo = f"<p>Un'auto e una moto si muovono lungo la stessa strada con velocità costanti rispettivamente di <b>{v_auto} km/h</b> e <b>{v_moto} km/h</b>. L'auto parte alle ore 10:30 e la moto parte alle ore 11:30 dallo stesso punto. Determina dopo quanto tempo dalla partenza dell'auto la moto la raggiunge e in quale posizione.</p>"
+    soluzione = f"<p><b>Svolgimento:</b></p>" \
+                f"<p>1) Vantaggio dell'auto alle ore 11:30 (dopo 1 ora di viaggio):<br>" \
+                f"<i>s</i><sub>0</sub> = {v_auto} km/h &middot; 1 h = <b>{s_vantaggio_auto:.0f} km</b></p>" \
+                f"<p>2) Leggi orarie a partire dalle 11:30:<br>" \
+                f"<i>s</i><sub>auto</sub>(<i>t</i>) = {s_vantaggio_auto:.0f} + {v_auto}<i>t</i><br>" \
+                f"<i>s</i><sub>moto</sub>(<i>t</i>) = {v_moto}<i>t</i></p>" \
+                f"<p>3) Tempo di inseguimento per la moto:<br>" \
+                f"{v_moto}<i>t</i> = {s_vantaggio_auto:.0f} + {v_auto}<i>t</i> &rArr; ({v_moto} - {v_auto})<i>t</i> = {s_vantaggio_auto:.0f} &rArr; <i>t</i> = {s_vantaggio_auto:.0f} / {v_moto - v_auto} = <b>{t_moto_h:.2f} h</b></p>" \
+                f"<p>4) Tempo totale dalla partenza dell'auto: &Delta;<i>t</i><sub>auto</sub> = {t_moto_h:.2f} + 1.0 = <b>{t_auto_h:.2f} h</b></p>" \
+                f"<p>5) Posizione di incontro: <i>s</i> = {v_moto} km/h &middot; {t_moto_h:.2f} h = <b>{s_incontro_km:.1f} km</b> dall'origine</p>"
+    risultato = f"t_auto = {t_auto_h:.2f} h; s_incontro = {s_incontro_km:.1f} km"
+    return [testo, soluzione, risultato]
+FINE CODICE
+FINE ESERCIZIO
+
+FINE LIBRERIA

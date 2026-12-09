@@ -1,4 +1,4 @@
-"""Generazione diretta dei file PDF delle verifiche.
+﻿"""Generazione diretta dei file PDF delle verifiche.
 
 Requisiti:
 - Genera direttamente i PDF delle verifiche conservando la qualità dell'impaginazione.
@@ -17,7 +17,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -65,119 +65,6 @@ def _trova_eseguibile_browser() -> str | None:
     return None
 
 
-def _costruisci_html_per_pdf(verifica: VerificaGenerata, nome_verifica: str, cfg: ConfigurazioneGenerazione) -> str:
-    """Costruisce il codice HTML ottimizzato per la stampa tipografica su PDF."""
-    # Dimensione del font decisa esclusivamente dall'utente: nessun auto-fit.
-    font_px = max(
-        8, int(getattr(cfg, "font_size", FONT_SIZE_BASE) or FONT_SIZE_BASE)
-    )
-    font_testo, font_matematica = coppia_tipografica(
-        getattr(cfg, "font_family", "Segoe UI")
-    )
-    formato_css = _formato_css(getattr(cfg, "formato_pagina", "A4"))
-
-    etichetta = str(getattr(verifica, "etichetta_studente", "") or "").strip()
-    testata = html.escape(etichetta) if etichetta else html.escape(
-        str(getattr(verifica, "titolo_fila", "")
-            or f"Verifica numero {verifica.numero_versione}")
-    )
-
-    parti = [
-        "<!DOCTYPE html>",
-        "<html>",
-        "<head>",
-        "<meta charset='utf-8'>",
-        f"<title>{html.escape(nome_verifica)} - {testata}</title>",
-        "<style>",
-        "  @page {",
-        f"    size: {formato_css};",
-        "    margin: 15mm;",
-        "  }",
-        "  body {",
-        f"    font-family: {font_testo};",
-        f"    font-size: {font_px}px;",
-        "    line-height: 1.4;",
-        "    color: #000000;",
-        "    margin: 0;",
-        "    padding: 0;",
-        "  }",
-        "  .intestazione {",
-        "    border-bottom: 1.5px solid #000000;",
-        "    padding-bottom: 5px;",
-        "    margin-bottom: 10px;",
-        "    font-size: 0.9em;",
-        "  }",
-        "  .riga-titolo {",
-        "    display: flex;",
-        "    justify-content: space-between;",
-        "    font-weight: bold;",
-        "    margin-bottom: 8px;",
-        "  }",
-        "  .riga-studente {",
-        "    display: flex;",
-        "    justify-content: space-between;",
-        "  }",
-        "  .es-blocco, .es-riga-testo {",
-        "    break-inside: avoid;",
-        "    page-break-inside: avoid;",
-        "    margin-bottom: 16px;",
-        "  }",
-        "  .es-riga-testo {",
-        "    display: flex;",
-        "    justify-content: space-between;",
-        "    align-items: flex-start;",
-        "  }",
-        "  .es-testo {",
-        "    flex: 1;",
-        "    margin-right: 12px;",
-        "  }",
-        "  .es-punti {",
-        "    font-weight: bold;",
-        "    white-space: nowrap;",
-        "    font-size: 0.9em;",
-        "  }",
-        "  .spazio-svolgimento {",
-        "    min-height: 32px;",
-        "    margin-top: 6px;",
-        "    border-bottom: 0.5px dashed #cccccc;",
-        "  }",
-        "  math {",
-        f"    font-family: {font_matematica};",
-        "    font-size: 1.15em;",
-        "  }",
-        "  mfrac { padding: 0 0.1em; }",
-        "</style>",
-        "</head>",
-        "<body>",
-        "<div class='intestazione'>",
-        "  <div class='riga-titolo'>",
-        f"    <span>{html.escape(nome_verifica.upper())}<br>{testata}</span>",
-        f"    <span>Punteggio totale: {verifica.punteggio_totale:g} pt</span>",
-        "  </div>",
-        "  <div class='riga-studente'>",
-        "    <span>Cognome e Nome: ____________________________________</span>",
-        "    <span>Classe: _______</span>",
-        "    <span>Data: ____________</span>",
-        "  </div>",
-        "</div>",
-        "<br><br>",
-    ]
-
-    for es in verifica.esercizi:
-        parti.append(
-            f"<div class='es-blocco'>"
-            f"  <div class='es-riga-testo'>"
-            f"    <div class='es-testo'><b>{es.numero_esercizio})</b> {normalizza_matematica_html(es.testo)}</div>"
-            f"    <div class='es-punti'>[{es.punteggio:g} pt]</div>"
-            f"  </div>"
-            f"  <div class='spazio-svolgimento'></div>"
-            f"</div>"
-        )
-
-    parti.append("</body></html>")
-    return "\n".join(parti)
-
-
 @dataclass
 class AnalisiImpaginazione:
     """Risultato della stima automatica dello spazio disponibile."""
@@ -189,28 +76,46 @@ class AnalisiImpaginazione:
     altezze: list[float]
     verifiche_troppo_grandi: list[tuple[int, str, float, int]]
     messaggi: list[str]
+    # (indice verifica, numero esercizio, nome, altezza stimata in px)
+    esercizi_troppo_grandi: list[tuple[int, int, str, float]] = field(
+        default_factory=list
+    )
     font_size_base: int = 16
     font_size_consigliato: int = 16
     rapporto_occupazione: float = 0.0
 
     @property
     def ha_problemi(self) -> bool:
-        return bool(self.verifiche_troppo_grandi)
+        return bool(self.verifiche_troppo_grandi or self.esercizi_troppo_grandi)
 
 
 # Fallback tipografico quando la configurazione non indica una dimensione.
 FONT_SIZE_BASE = 16
 
 
+def _stima_altezza_esercizio(
+    esercizio, caratteri_per_riga: int, altezza_riga: float
+) -> float:
+    """Altezza stimata di un singolo esercizio, in pixel."""
+    testo = re.sub(r"<[^>]+>", " ", str(getattr(esercizio, "testo", "")))
+    testo = html.unescape(" ".join(testo.split()))
+    righe = max(1, math.ceil(len(testo) / caratteri_per_riga))
+    righe += str(getattr(esercizio, "testo", "")).lower().count("<mfrac")
+    # Nessun padding fisso arbitrario: conta solo l'altezza reale stimata
+    # delle righe, così il font non viene gonfiato.
+    return righe * altezza_riga
+
+
 def analizza_spazio(
     verifiche: list[VerificaGenerata],
     configurazione: ConfigurazioneGenerazione,
 ) -> AnalisiImpaginazione:
-    """Stima lo spazio e calcola le verifiche complete per pagina.
+    """Stima lo spazio e segnala i contenuti che non stanno in una pagina.
 
     La dimensione del font è quella scelta dall'utente (nessun auto-fit): la
-    stima serve solo a calcolare quante verifiche intere entrano in un foglio
-    e a segnalare eventuali contenuti troppo alti per la pagina.
+    stima serve a segnalare le verifiche più alte di un foglio e, soprattutto,
+    i singoli esercizi che da soli non entrerebbero mai in una pagina (per
+    quelli la generazione viene bloccata).
     """
     formati_px = {
         "A4": (794, 1123),
@@ -223,26 +128,6 @@ def analizza_spazio(
     margine_px = 57  # 15 mm a 96 dpi
     utilizzabile = max(200, altezza_px - 2 * margine_px)
 
-    def stima_altezze(font_size: int) -> list[float]:
-        """Altezza stimata di ogni verifica per una data dimensione del font."""
-        altezza_riga = font_size * 1.35
-        caratteri_per_riga = max(
-            28, int((larghezza_px - 2 * margine_px) / (font_size * 0.52))
-        )
-        altezze: list[float] = []
-        for verifica in verifiche:
-            altezza = 95.0  # intestazione verifica + nome
-            for es in verifica.esercizi:
-                testo = re.sub(r"<[^>]+>", " ", str(getattr(es, "testo", "")))
-                testo = html.unescape(" ".join(testo.split()))
-                righe = max(1, math.ceil(len(testo) / caratteri_per_riga))
-                righe += str(getattr(es, "testo", "")).lower().count("<mfrac")
-                # Nessun padding fisso arbitrario: conta solo l'altezza reale
-                # stimata delle righe, così il font non viene gonfiato.
-                altezza += righe * altezza_riga
-            altezze.append(altezza)
-        return altezze
-
     # La dimensione di partenza è quella scelta dall'utente nella UI.
     font_base = max(
         8,
@@ -253,7 +138,19 @@ def analizza_spazio(
     )
     # Font 100% deterministico: è sempre quello scelto dall'utente.
     font_size = font_base
-    altezze = stima_altezze(font_size)
+    altezza_riga = font_size * 1.35
+    caratteri_per_riga = max(
+        28, int((larghezza_px - 2 * margine_px) / (font_size * 0.52))
+    )
+
+    altezze = [
+        95.0  # intestazione verifica + nome
+        + sum(
+            _stima_altezza_esercizio(es, caratteri_per_riga, altezza_riga)
+            for es in verifica.esercizi
+        )
+        for verifica in verifiche
+    ]
     massima_base = max(altezze, default=0.0)
     rapporto = massima_base / utilizzabile if utilizzabile else 0.0
 
@@ -261,11 +158,13 @@ def analizza_spazio(
     per_pagina = max(1, int(utilizzabile // massima)) if massima > 0 else 1
 
     troppo_grandi: list[tuple[int, str, float, int]] = []
+    esercizi_troppo_grandi: list[tuple[int, int, str, float]] = []
     messaggi = [
         f"Formato pagina: {formato}. Spazio utilizzabile stimato: {utilizzabile}px.",
         f"Font scelto {font_base}px, dimensione effettiva: "
         f"{font_size}px (occupazione stimata {rapporto:.0%} dello spazio utile).",
-        f"Verifiche complete per pagina calcolate automaticamente: {per_pagina}.",
+        "Le verifiche brevi condividono la pagina; una verifica più alta "
+        "di un foglio prosegue sulle pagine successive con gli esercizi interi.",
     ]
     for indice, (verifica, altezza) in enumerate(zip(verifiche, altezze), start=1):
         if altezza <= utilizzabile:
@@ -283,6 +182,26 @@ def analizza_spazio(
             f"si stima che occupi {pagine} pagine."
         )
 
+    for indice_verifica, verifica in enumerate(verifiche, start=1):
+        for es in verifica.esercizi:
+            altezza_esercizio = _stima_altezza_esercizio(
+                es, caratteri_per_riga, altezza_riga
+            )
+            if altezza_esercizio <= utilizzabile:
+                continue
+            numero = int(getattr(es, "numero_esercizio", 0) or 0)
+            nome = str(getattr(es, "nome_visualizzato", "") or "").strip()
+            if not nome:
+                nome = f"esercizio {numero}" if numero else "esercizio"
+            esercizi_troppo_grandi.append(
+                (indice_verifica, numero, nome, altezza_esercizio)
+            )
+            messaggi.append(
+                f"«{nome}» (verifica {indice_verifica}, esercizio {numero}) "
+                f"supera la pagina {formato}: circa {altezza_esercizio:.0f}px "
+                f"contro {utilizzabile}px disponibili."
+            )
+
     return AnalisiImpaginazione(
         formato=formato,
         altezza_pagina_px=altezza_px,
@@ -291,6 +210,7 @@ def analizza_spazio(
         altezze=altezze,
         verifiche_troppo_grandi=troppo_grandi,
         messaggi=messaggi,
+        esercizi_troppo_grandi=esercizi_troppo_grandi,
         font_size_base=FONT_SIZE_BASE,
         font_size_consigliato=font_size,
         rapporto_occupazione=rapporto,
@@ -306,14 +226,6 @@ def stima_verifiche_fuori_pagina(
     return analisi.ha_problemi, [
         messaggio for messaggio in analisi.messaggi if "supera la pagina" in messaggio
     ]
-
-
-def _per_pagina(verifiche: list[VerificaGenerata], cfg: ConfigurazioneGenerazione) -> int:
-    """Restituisce il numero automatico di verifiche complete per pagina."""
-    manuale = int(getattr(cfg, "versioni_per_pagina", 0) or 0)
-    if manuale > 0:
-        return manuale
-    return analizza_spazio(verifiche, cfg).verifiche_per_pagina
 
 
 def _risolvi_percorso_univoco(percorso: Path) -> Path:
@@ -466,9 +378,13 @@ def _costruisci_html_unico_pdf(
             ".es-blocco,.es-riga-testo{break-inside:avoid;"
             "page-break-inside:avoid;}"
             "}"
-            # Il selettore agisce SOLO sulla scheda verifica.
-            f".scheda-verifica{{margin-bottom:{spaziatura_minima}px !important;}}"
-            ".scheda-verifica:last-child{margin-bottom:0 !important;}"
+            # Una verifica è un blocco unico: intestazione + esercizi.
+            ".verifica{display:flow-root;break-inside:avoid;"
+            "page-break-inside:avoid;}"
+            # Spaziatura minima SOLO tra verifiche della stessa pagina:
+            # la prima verifica di una pagina parte dal margine superiore.
+            f".pagi>.verifica{{margin-bottom:{spaziatura_minima}px !important;}}"
+            ".pagi>.verifica:last-child{margin-bottom:0 !important;}"
             # Spaziatura interna tra esercizi: fissa, mai toccata dal selettore.
             ".es-blocco,.es-riga-testo{margin-bottom:16px !important;}"
             # Elementi interni all'esercizio: margini ridotti standard.
@@ -478,6 +394,11 @@ def _costruisci_html_unico_pdf(
             "@media screen{"
             "body{background-color:#e2e8f0 !important;margin:0;padding:20px 0;"
             "display:flex;flex-direction:column;align-items:center;}"
+            # La misurazione avviene sulla stessa larghezza utile del foglio
+            # stampato: senza questo limite le verifiche misurate sarebbero
+            # più basse di quelle poi impaginate (testo su meno righe).
+            f"main.contenitore-verifiche{{width:{_larg_mm - 30}mm;"
+            "max-width:100%;margin:0 auto;}"
             f".pagi.foglio-a4{{background:#ffffff !important;"
             f"width:{_larg_mm}mm;height:{_alt_mm}mm;"
             "padding:15mm !important;box-sizing:border-box;"
@@ -506,8 +427,9 @@ def _costruisci_html_unico_pdf(
     ]
 
     for idx, v in enumerate(verifiche, start=1):
-        # Scheda completa e indivisibile: più schede brevi possono condividere
-        # la stessa pagina, ma nessuna viene mai spezzata a metà.
+        # Ogni verifica è un blocco unico (intestazione + esercizi): il
+        # paginatore la sposta intera e non la spezza mai tra due pagine.
+        parti.append("<div class='verifica'>")
         parti.append("<div class='es-blocco scheda-verifica'>")
         parti.append(_intestazione_verifica(v))
         parti.append(intestazione + "\n")
@@ -519,34 +441,97 @@ def _costruisci_html_unico_pdf(
                 f"<div class='es-blocco es-riga-testo'>"
                 f"{riga} </br></div>\n"
             )
+        parti.append("</div>")
 
     # Script JS di paginazione deterministica sul DOM (misura offsetHeight reale).
+    # Regole:
+    # - le verifiche brevi continuano a condividere la stessa pagina;
+    # - una verifica che non entra nella pagina restante, ma entra in una
+    #   pagina vuota, viene spostata intera alla pagina successiva;
+    # - eccezione: se una verifica supera da sola una pagina intera, i suoi
+    #   esercizi vengono distribuiti sulle pagine successive sempre interi,
+    #   mai spezzati; finita la verifica, la successiva riparte da una pagina
+    #   nuova.
     _script_paginazione = (
         "<script id='paginazione-dom-reale'>"
         "(function paginazioneDomReale(){"
         "function eseguiPaginazione(){"
         "var altezzaUtilePx = parseFloat(document.body.getAttribute('data-altezza-utile-px')) || 950;"
+        f"var spaziaturaPx = {spaziatura_minima};"
         "var contenitore = document.querySelector('main.contenitore-verifiche') || document.body;"
-        "var esercizi = Array.from(contenitore.querySelectorAll('.es-blocco'));"
-        "if (esercizi.length === 0) return;"
-        "var pagine = [];"
-        "var paginaAttuale = document.createElement('div');"
-        "paginaAttuale.className = 'pagi foglio-a4';"
-        "var altezzaAccumulata = 0;"
-        "esercizi.forEach(function(es){"
-        "var stile = window.getComputedStyle(es);"
-        "var mb = parseFloat(stile.marginBottom) || 0;"
-        "var altezzaReale = es.offsetHeight + mb;"
-        "if (altezzaAccumulata + altezzaReale > altezzaUtilePx && altezzaAccumulata > 0){"
-        "pagine.push(paginaAttuale);"
-        "paginaAttuale = document.createElement('div');"
-        "paginaAttuale.className = 'pagi foglio-a4';"
-        "altezzaAccumulata = 0;"
+        "var verifiche = [];"
+        "for (var i = 0; i < contenitore.children.length; i++) {"
+        "  var figlio = contenitore.children[i];"
+        "  if (figlio.classList && figlio.classList.contains('verifica')) { verifiche.push(figlio); }"
         "}"
-        "paginaAttuale.appendChild(es);"
-        "altezzaAccumulata += altezzaReale;"
+        "if (verifiche.length === 0) return;"
+        "function nuovaPagina() {"
+        "  var pagina = document.createElement('div');"
+        "  pagina.className = 'pagi foglio-a4';"
+        "  return pagina;"
+        "}"
+        "function altezzaBlocco(blocco) {"
+        "  var stile = window.getComputedStyle(blocco);"
+        "  var margini = (parseFloat(stile.marginTop) || 0) + (parseFloat(stile.marginBottom) || 0);"
+        "  return blocco.getBoundingClientRect().height + margini;"
+        "}"
+        "var pagine = [];"
+        "var paginaAttuale = nuovaPagina();"
+        "var altezzaAccumulata = 0;"
+        "var prossimaPaginaNuova = false;"
+        "function chiudiPagina() {"
+        "  if (paginaAttuale.children.length > 0) { pagine.push(paginaAttuale); }"
+        "  paginaAttuale = nuovaPagina();"
+        "  altezzaAccumulata = 0;"
+        "}"
+        "function aggiungiFrammento(blocchi) {"
+        "  var frammento = document.createElement('div');"
+        "  frammento.className = 'verifica';"
+        "  blocchi.forEach(function(blocco){ frammento.appendChild(blocco); });"
+        "  paginaAttuale.appendChild(frammento);"
+        "}"
+        "verifiche.forEach(function(verifica){"
+        "  if (prossimaPaginaNuova) { chiudiPagina(); prossimaPaginaNuova = false; }"
+        "  var blocchi = [];"
+        "  for (var j = 0; j < verifica.children.length; j++) {"
+        "    var blocco = verifica.children[j];"
+        "    if (blocco.classList && blocco.classList.contains('es-blocco')) { blocchi.push(blocco); }"
+        "  }"
+        "  var altezze = blocchi.map(altezzaBlocco);"
+        "  var altezzaVerifica = altezze.reduce(function(totale, h){ return totale + h; }, 0);"
+        "  var conSpaziatura = altezzaAccumulata > 0 ? altezzaAccumulata + spaziaturaPx + altezzaVerifica : altezzaVerifica;"
+        # Caso normale: la verifica entra nello spazio rimasto: si impacchetta.
+        "  if (conSpaziatura <= altezzaUtilePx) {"
+        "    aggiungiFrammento(blocchi);"
+        "    altezzaAccumulata = conSpaziatura;"
+        "    return;"
+        "  }"
+        # Non entra qui, ma entra in una pagina vuota: si sposta intera.
+        "  if (altezzaVerifica <= altezzaUtilePx) {"
+        "    chiudiPagina();"
+        "    aggiungiFrammento(blocchi);"
+        "    altezzaAccumulata = altezzaVerifica;"
+        "    return;"
+        "  }"
+        # Eccezione: la verifica supera una pagina intera.
+        "  var indice = 0;"
+        "  while (indice < blocchi.length) {"
+        "    var unita = [blocchi[indice]];"
+        "    var altezzaUnita = altezze[indice];"
+        "    if (indice === 0 && blocchi.length > 1) {"
+        "      unita.push(blocchi[1]);"
+        "      altezzaUnita += altezze[1];"
+        "    }"
+        "    if (altezzaAccumulata > 0 && altezzaAccumulata + altezzaUnita > altezzaUtilePx) {"
+        "      chiudiPagina();"
+        "    }"
+        "    aggiungiFrammento(unita);"
+        "    altezzaAccumulata += altezzaUnita;"
+        "    indice += unita.length;"
+        "  }"
+        "  prossimaPaginaNuova = true;"
         "});"
-        "if (paginaAttuale.children.length > 0){ pagine.push(paginaAttuale); }"
+        "if (paginaAttuale.children.length > 0) { pagine.push(paginaAttuale); }"
         "contenitore.innerHTML = '';"
         "pagine.forEach(function(p){ contenitore.appendChild(p); });"
         "}"
@@ -571,7 +556,7 @@ def _genera_pdf_reportlab_unico(
     from reportlab.lib.pagesizes import A3, A4, LETTER, LEGAL
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
-    from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     formato = str(getattr(cfg, "formato_pagina", "A4")).upper()
     pagesize = {"A3": A3, "LETTER": LETTER, "LEGAL": LEGAL}.get(formato, A4)
@@ -580,75 +565,31 @@ def _genera_pdf_reportlab_unico(
     stile_titolo = ParagraphStyle("VerificaTitle", parent=stili["Heading1"], fontSize=font_size + 2, leading=font_size + 4)
     stile_corpo = ParagraphStyle("VerificaBody", parent=stili["Normal"], fontSize=font_size, leading=font_size + 4)
     storia: list[Any] = []
-    per_pagina = _per_pagina(verifiche, cfg)
 
-    for inizio in range(0, len(verifiche), per_pagina):
-        for v in verifiche[inizio:inizio + per_pagina]:
-            etichetta = str(getattr(v, "etichetta_studente", "") or "").strip()
-            titolo = html.escape(etichetta) if etichetta else html.escape(
-                str(getattr(v, "titolo_fila", "") or f"Verifica numero {v.numero_versione}")
-            )
-            storia.append(Paragraph(f"<b>{html.escape(nome_verifica.upper())}<br/>{titolo}</b>", stile_titolo))
-            storia.append(Paragraph("Cognome e Nome: ___________________ Classe: ____ Data: ________", stile_corpo))
-            storia.append(Spacer(1, 14))
-            for es in v.esercizi:
-                testo = re.sub(r"<[^>]+>", " ", es.testo)
-                testo = " ".join(testo.split())
-                storia.append(Paragraph(f"<b>{es.numero_esercizio})</b> {testo} <b>[{es.punteggio:g} pt]</b>", stile_corpo))
-                storia.append(Spacer(1, 6))
-            storia.append(Spacer(1, 10))
-        if inizio + per_pagina < len(verifiche):
-            storia.append(PageBreak())
+    for v in verifiche:
+        etichetta = str(getattr(v, "etichetta_studente", "") or "").strip()
+        titolo = html.escape(etichetta) if etichetta else html.escape(
+            str(getattr(v, "titolo_fila", "") or f"Verifica numero {v.numero_versione}")
+        )
+        # Le verifiche brevi condividono la pagina; una verifica intera non
+        # viene spezzata finché entra in un foglio, e ogni esercizio resta
+        # indivisibile. ReportLab spezza solo ciò che supera una pagina.
+        elementi: list[Any] = [
+            Paragraph(f"<b>{html.escape(nome_verifica.upper())}<br/>{titolo}</b>", stile_titolo),
+            Paragraph("Cognome e Nome: ___________________ Classe: ____ Data: ________", stile_corpo),
+            Spacer(1, 14),
+        ]
+        for es in v.esercizi:
+            testo = re.sub(r"<[^>]+>", " ", es.testo)
+            testo = " ".join(testo.split())
+            elementi.append(KeepTogether([
+                Paragraph(f"<b>{es.numero_esercizio})</b> {testo} <b>[{es.punteggio:g} pt]</b>", stile_corpo),
+                Spacer(1, 6),
+            ]))
+        elementi.append(Spacer(1, 10))
+        storia.append(KeepTogether(elementi))
 
     doc = SimpleDocTemplate(str(destinazione), pagesize=pagesize, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=15 * mm, bottomMargin=15 * mm)
-    doc.build(storia)
-
-
-def _genera_pdf_reportlab_fallback(verifica: VerificaGenerata, nome_verifica: str, destinazione: Path) -> None:
-    """Generatore di riserva tramite ReportLab."""
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-    from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
-    stili = getSampleStyleSheet()
-    stile_titolo = ParagraphStyle(
-        "VerificaTitle",
-        parent=stili["Heading1"],
-        fontSize=12,
-        leading=15,
-        textColor=colors.HexColor("#000000"),
-    )
-    stile_corpo = ParagraphStyle(
-        "VerificaBody",
-        parent=stili["Normal"],
-        fontSize=10,
-        leading=14,
-    )
-
-    storia: list[Any] = []
-    storia.append(Paragraph(
-        f"<b>{html.escape(nome_verifica.upper())}<br/>"
-        f"{html.escape(str(getattr(verifica, 'titolo_fila', '') or f'Versione {verifica.numero_versione}'))}</b>",
-        stile_titolo,
-    ))
-    storia.append(Paragraph("Cognome e Nome: _______________________ Classe: _______ Data: _________", stile_corpo))
-    storia.append(Spacer(1, 15))
-
-    for es in verifica.esercizi:
-        t_clean = re.sub(r"<[^>]+>", " ", es.testo)
-        t_clean = " ".join(t_clean.split())
-        riga = [[
-            Paragraph(f"<b>{es.numero_esercizio})</b> {t_clean}", stile_corpo),
-            Paragraph(f"<b>[{es.punteggio:g} pt]</b>", stile_corpo),
-        ]]
-        t = Table(riga, colWidths=[150 * mm, 30 * mm])
-        t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
-        storia.append(t)
-        storia.append(Spacer(1, 25))
-
-    doc = SimpleDocTemplate(str(destinazione), pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=15 * mm, bottomMargin=15 * mm)
     doc.build(storia)
 
 

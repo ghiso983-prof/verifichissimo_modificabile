@@ -1,15 +1,15 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import json
 import re
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSize, Qt
-from PySide6.QtGui import QCursor
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -40,8 +40,13 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from shiboken6 import isValid
 
 from Configurazione.compositore import CompositoreVerifiche
-from Configurazione.librerie_vlib import genera_contesto_ai
-from Configurazione.modelli import AssegnazioneVerifica, ConfigurazioneGenerazione, InfoEsercizio
+from Configurazione.guida_ai_librerie import componi_contesto, elenca_esempi
+from Configurazione.modelli import (
+    AssegnazioneVerifica,
+    ConfigurazioneGenerazione,
+    InfoEsercizio,
+    PersonalizzazioneVerifica,
+)
 from Impaginazione.generatore_pdf import (
     analizza_spazio,
     genera_pdf_verifiche,
@@ -50,6 +55,7 @@ from Impaginazione.generatore_pdf import (
 from Impaginazione.layout_anteprima import (
     genera_anteprima_esercizio,
     genera_anteprima_messaggio,
+    genera_anteprima_testo_esercizio,
     genera_anteprima_verifiche_modale,
 )
 from Impaginazione.layout_soluzioni import genera_file_soluzioni_html
@@ -58,7 +64,7 @@ from Impaginazione.opzioni_anteprima import (
     applica_opzioni_output,
 )
 from Impaginazione.riepilogo_facilitati import genera_pdf_riepilogo
-from core.paths import BACKUP_DIR, CLASSI, LIBRERIE, MISURE_FILE, ROOT
+from core.paths import CLASSI, LIBRERIE, MISURE_FILE, OUTPUT, ROOT
 from layout.adattamento_gui import (
     FinestraProporzionale,
     configura_controlli_selezione,
@@ -70,10 +76,13 @@ from services.generazione import (
     conta_alunni_facilitati,
     costruisci_assegnazioni,
     genera_verifiche_da_assegnazioni,
-    verifica_spazio,
 )
 from services.services import V2Services
-from ui.anteprima_hover import crea_anteprima, posiziona_anteprima
+from ui.anteprima_hover import (
+    DialogoAnteprimaCompleta,
+    crea_anteprima,
+    posiziona_anteprima,
+)
 from ui.classes_tab import ClassesTab
 from ui.costruttori_interfaccia import costruisci_pagine
 from ui.dialogo_anteprima import DialogoAnteprima
@@ -86,11 +95,13 @@ from services.livelli import (
 from ui.levels_position import LevelGroupWidget
 from ui.ui_caricamento import carica_ui, w
 from ui.widgets import (
-    ElementoComposizioneRiga,
+    AreaComposizioneVerifica,
+    DatiTrascinamentoEsercizio,
     EsercizioRiga,
     GroupBox,
     NamesSelector,
     OutputSelector,
+    trascinamento_in_corso,
 )
 
 
@@ -133,19 +144,54 @@ def applica_foglio_stile_radice() -> None:
 
 
 def conferma_spazio(parent: QWidget, verifiche: list, cfg: ConfigurazioneGenerazione) -> bool:
-    _, messaggi, problemi = verifica_spazio(verifiche, cfg)
-    testo = "\n".join(messaggi)
-    if problemi:
-        risposta = QMessageBox.question(
+    """Avvisa se il contenuto supera la pagina e blocca gli esercizi giganti.
+
+    - Nessun problema: si prosegue.
+    - Contenuto oltre la pagina: warning Si/No. «No» interrompe la
+      generazione e riporta alle opzioni; «Si» prosegue (le verifiche brevi
+      condividono la pagina, una verifica più alta di un foglio prosegue
+      sulle pagine successive con gli esercizi interi e la verifica seguente
+      riparte da una pagina nuova).
+    - Esercizio singolo più alto di una pagina intera: messaggio di errore
+      con OK, nessuna verifica generata e ritorno all'anteprima.
+    """
+    analisi = analizza_spazio(verifiche, cfg)
+    cfg.versioni_per_pagina = analisi.verifiche_per_pagina
+    if not analisi.ha_problemi:
+        return True
+    testo = "\n".join(analisi.messaggi)
+    risposta = QMessageBox.question(
+        parent,
+        "Verifiche fuori pagina",
+        "ATTENZIONE: una o più verifiche o esercizi superano lo spazio della pagina.\n\n"
+        + testo
+        + "\n\nLe verifiche brevi continueranno a condividere la pagina; una "
+        "verifica più alta di una pagina proseguirà sulle pagine successive "
+        "con gli esercizi interi, e la verifica seguente ripartirà da una "
+        "pagina nuova.\n\nProcedere comunque alla generazione?",
+        QMessageBox.Yes | QMessageBox.No,
+        QMessageBox.No,
+    )
+    if risposta != QMessageBox.Yes:
+        return False
+    if analisi.esercizi_troppo_grandi:
+        dettagli = []
+        for indice_verifica, numero, nome, altezza in analisi.esercizi_troppo_grandi:
+            dettagli.append(
+                f"«{nome}» (verifica {indice_verifica}, esercizio {numero}): "
+                f"circa {altezza:.0f}px, mentre la pagina {analisi.formato} "
+                f"offre {analisi.spazio_utilizzabile_px}px."
+            )
+        QMessageBox.critical(
             parent,
-            "Verifiche fuori pagina",
-            "ATTENZIONE: una o più verifiche superano lo spazio della pagina.\n\n"
-            + testo
-            + "\n\nProcedere comunque alla generazione?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
+            "Esercizio troppo grande",
+            "Il singolo esercizio è troppo grande per essere rappresentato "
+            "in una pagina.\n\n"
+            + "\n".join(dettagli)
+            + "\n\nLa verifica non è stata generata.",
+            QMessageBox.Ok,
         )
-        return risposta == QMessageBox.Yes
+        return False
     return True
 
 
@@ -171,13 +217,16 @@ def chiedi_personalizzazione(
     parent: QWidget,
     assegnazioni: list[AssegnazioneVerifica],
     compositore: CompositoreVerifiche,
-) -> dict[str, set[int]] | None:
+    contesto: str = "genera",
+) -> dict[str, PersonalizzazioneVerifica] | None:
     """Mostra un'unica finestra; None significa che l'utente ha annullato."""
     if not any(assegnazione.semplificata for assegnazione in assegnazioni):
         return {}
     if not compositore.elementi:
         raise ValueError("Impossibile personalizzare una composizione vuota.")
-    dialogo = PersonalizzazioneVerificheDialog(parent, assegnazioni, compositore)
+    dialogo = PersonalizzazioneVerificheDialog(
+        parent, assegnazioni, compositore, contesto=contesto
+    )
     if dialogo.exec() != QDialog.Accepted:
         return None
     return dialogo.personalizzazioni()
@@ -246,11 +295,15 @@ class GenerateTab(QWidget):
         self.compositore = CompositoreVerifiche()
         self.verifiche_generate: list = []
         self.ultime_assegnazioni: list[AssegnazioneVerifica] = []
-        self.personalizzazioni_alunni: dict[str, set[int]] = {}
+        self.personalizzazioni_alunni: dict[
+            str, set[int] | PersonalizzazioneVerifica
+        ] = {}
+
         self.ultima_anteprima = ""
         self._anteprima_hover: QDialog | None = None
         self._anteprima_view: QWebEngineView | None = None
         self._anteprima_id: str | None = None
+        self._anteprima_completa: DialogoAnteprimaCompleta | None = None
         carica_ui(self, "GenerateTab")
         self.materia = w(self, "materia", QComboBox)
         self.library = w(self, "library", QComboBox)
@@ -258,8 +311,10 @@ class GenerateTab(QWidget):
         self.exercise_list = w(self, "exercise_list", QListWidget)
         self.description = w(self, "description", QLabel)
         self.posizione_alternativa = w(self, "posizione_alternativa", QComboBox)
-        self.composition = w(self, "composition", QListWidget)
-        self._righe_composizione: dict[int, ElementoComposizioneRiga] = {}
+        self.composition = w(self, "composition", AreaComposizioneVerifica)
+        # Catalogo degli esercizi attualmente visibili: il drag & drop
+        # trasporta solo la chiave univoca, qui viene risolto l'oggetto reale.
+        self._catalogo_esercizi: dict[str, InfoEsercizio] = {}
 
         # Tutti i parametri di configurazione vivono nella finestra modale:
         # la pagina principale conserva soltanto la composizione.
@@ -282,10 +337,9 @@ class GenerateTab(QWidget):
             self.materia.addItems(["Matematica", "Fisica"])
         self.exercise_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.exercise_list.clear()
-        self.composition.clear()
         self.description.setText("Descrizione: -")
         self.posizione_alternativa.setToolTip(
-            "Posizione di destinazione di Aggiungi alternative"
+            "Posizione di destinazione del pulsante «+ alternativa»"
         )
 
         genera = w(self, "genera", QPushButton)
@@ -301,20 +355,34 @@ class GenerateTab(QWidget):
             splitter.setSizes([400, 600])
 
         self._sincronizzazione_posizione = False
-        self.composition.currentItemChanged.connect(
-            self._seleziona_posizione_da_composizione
-        )
         self.posizione_alternativa.currentIndexChanged.connect(
             self._seleziona_posizione_da_menu
+        )
+        self.composition.nuovaPosizioneRichiesta.connect(
+            self._ricevi_nuova_posizione
+        )
+        self.composition.alternativaRichiesta.connect(
+            self._ricevi_alternativa
+        )
+        self.composition.eliminazioneRichiesta.connect(
+            self._ricevi_eliminazione
+        )
+        self.composition.posizioneSelezionata.connect(
+            self._seleziona_posizione_da_area
+        )
+        self.composition.punteggioCambiato.connect(self.imposta_punteggio)
+        self.composition.spostamentoRichiesto.connect(self.move_position)
+        self.composition.anteprimaHover.connect(self._mostra_anteprima_breve)
+        self.composition.anteprimaLasciata.connect(self._chiudi_anteprima_hover)
+        self.composition.anteprimaCompletaRichiesta.connect(
+            self._apri_anteprima_completa
         )
 
         self.materia.currentTextChanged.connect(self.update_libraries)
         self.library.currentTextChanged.connect(self.update_livelli)
         self.livello.currentIndexChanged.connect(self.update_exercises)
         self.exercise_list.itemSelectionChanged.connect(self.update_description)
-        self.exercise_list.viewport().setMouseTracking(True)
         self.exercise_list.viewport().installEventFilter(self)
-        self.exercise_list.itemEntered.connect(self.mostra_anteprima_esercizio)
         self.names.modalitaChanged.connect(self.sincronizza_con_classe)
         self.names.classeChanged.connect(self.sincronizza_con_classe)
         self.dialogo_anteprima.anteprimaRichiesta.connect(
@@ -363,7 +431,7 @@ class GenerateTab(QWidget):
             # Stessi valori del PDF finale: font scelto dall'utente
             # (nessun auto-fit) e verifiche complete per pagina.
             analisi = analizza_spazio(verifiche, cfg)
-            return genera_anteprima_verifiche_modale(
+            html = genera_anteprima_verifiche_modale(
                 verifiche,
                 font_size=cfg.font_size,
                 tipo_impaginazione=self.dialogo_anteprima.tipo_impaginazione(),
@@ -372,6 +440,14 @@ class GenerateTab(QWidget):
                 formato_pagina=cfg.formato_pagina,
                 verifiche_per_pagina=analisi.verifiche_per_pagina,
                 spaziatura_minima=self.spaziatura_minima.value(),
+            )
+            # Stessa trasformazione dell'HTML/PDF finale: anteprima identica.
+            per_pagina = max(1, int(analisi.verifiche_per_pagina or 1))
+            return applica_opzioni_output(
+                html,
+                self.dialogo_anteprima.tipo_impaginazione(),
+                altezza_massima_scheda=altezza_utile_pagina(cfg.formato_pagina)
+                / per_pagina,
             )
         except Exception as exc:  # l'anteprima non deve bloccare la finestra
             return genera_anteprima_messaggio(
@@ -455,6 +531,7 @@ class GenerateTab(QWidget):
         # Le righe referenziate dall'anteprima stanno per essere distrutte.
         self._chiudi_anteprima_hover()
         self._pulisci_righe_esercizi()
+        self._catalogo_esercizi = {}
         lib = next((x for x in self.services.gestore.librerie if x.nome == self.library.currentText()), None)
         if not lib:
             return
@@ -469,10 +546,22 @@ class GenerateTab(QWidget):
             item.setSizeHint(QSize(10, 44))
             riga = EsercizioRiga()
             riga.impostaNome(esercizio.nome_visualizzato)
+            riga.impostaEsercizio(esercizio)
+            self._catalogo_esercizi[esercizio.chiave_univoca] = esercizio
             riga.aggiungi.connect(partial(self._aggiungi_da_riga, item))
             riga.alternativa.connect(partial(self._aggiungi_alternativa_da_riga, item))
             riga.doppioClic.connect(partial(self._aggiungi_da_riga, item))
-            riga.hover.connect(partial(self.mostra_anteprima_esercizio, item))
+            riga.anteprimaHover.connect(
+                partial(
+                    self._mostra_anteprima_breve,
+                    esercizio,
+                    self.exercise_list,
+                )
+            )
+            riga.anteprimaLasciata.connect(self._chiudi_anteprima_hover)
+            riga.anteprimaCliccata.connect(
+                partial(self._apri_anteprima_completa, esercizio)
+            )
             self.exercise_list.addItem(item)
             self.exercise_list.setItemWidget(item, riga)
 
@@ -529,11 +618,12 @@ class GenerateTab(QWidget):
             indice = 0
         self.posizione_alternativa.setCurrentIndex(indice)
 
-    def _seleziona_posizione_da_composizione(self, corrente, _precedente) -> None:
-        if self._sincronizzazione_posizione or corrente is None:
-            return
-        id_posizione = corrente.data(Qt.UserRole)
-        if id_posizione is None:
+    def _seleziona_posizione_da_area(self, id_posizione: int) -> None:
+        """Sincronizza la combo quando la posizione è scelta nell'area visiva."""
+        # Un clic su una scheda può diventare l'inizio di un drag: l'anteprima
+        # rapida va chiusa subito, prima che parta il trascinamento.
+        self._chiudi_anteprima_hover()
+        if self._sincronizzazione_posizione:
             return
         self._sincronizzazione_posizione = True
         try:
@@ -551,10 +641,9 @@ class GenerateTab(QWidget):
             return
         self._sincronizzazione_posizione = True
         try:
-            for riga in range(self.composition.count()):
-                if self.composition.item(riga).data(Qt.UserRole) == id_posizione:
-                    self.composition.setCurrentRow(riga)
-                    break
+            self.composition.seleziona_posizione(
+                id_posizione, assicura_visibile=True
+            )
         finally:
             self._sincronizzazione_posizione = False
 
@@ -566,13 +655,7 @@ class GenerateTab(QWidget):
 
         if alternative:
             id_destinazione = self._id_posizione_selezionata()
-            elemento = next(
-                (
-                    elem for elem in self.compositore.elementi
-                    if elem.id_posizione == id_destinazione
-                ),
-                None,
-            )
+            elemento = self._elemento_per_id(id_destinazione)
             if elemento is None:
                 QMessageBox.warning(
                     self,
@@ -581,8 +664,8 @@ class GenerateTab(QWidget):
                 )
                 return
             for esercizio in selezionati:
-                elemento.candidati.append(esercizio)
-            self.refresh_composition(id_destinazione)
+                self._aggiungi_candidato(elemento, esercizio)
+            self.refresh_composition(elemento.id_posizione)
             return
 
         selezionati = selezionati[:1]
@@ -591,55 +674,93 @@ class GenerateTab(QWidget):
         )
         self.refresh_composition(elemento.id_posizione)
 
-    @staticmethod
-    def _nome_breve_esercizio(esercizio) -> str:
-        """Nome breve dell'esercizio, con fallback per dati senza nome."""
-        nome = str(getattr(esercizio, "nome_visualizzato", "") or "").strip()
-        if nome:
-            return nome
-        nome = str(getattr(esercizio, "libreria", "")).replace("_", " ").strip()
-        return nome[:1].upper() + nome[1:] if nome else "Esercizio"
+    # ------------------------------------------------- Drag & drop composizione
 
-    @staticmethod
-    def _numeri_esercizio(esercizio) -> tuple[str, str]:
-        """Restituisce (livello, numero) dai metadati reali dell'esercizio."""
-        livello = ""
-        numero = getattr(esercizio, "numero", None)
-        for valore in (
-            getattr(esercizio, "etichetta_livello", ""),
-            getattr(esercizio, "livello", ""),
-        ):
-            trovato = re.search(r"\d+", str(valore))
-            if trovato:
-                livello = trovato.group(0)
-                break
-        numero_testo = str(numero) if numero not in (None, "") else ""
-        if not numero_testo:
-            trovato = re.search(r"\d+", str(getattr(esercizio, "id_esercizio", "")))
-            numero_testo = trovato.group(0) if trovato else "?"
-        return livello or "?", numero_testo
-
-    @classmethod
-    def _etichetta_breve_esercizio(cls, esercizio) -> str:
-        livello, numero = cls._numeri_esercizio(esercizio)
-        return f"{cls._nome_breve_esercizio(esercizio)} ({livello},{numero})"
-
-    @classmethod
-    def _testo_posizione(cls, elemento) -> str:
-        """Etichetta visibile: una riga per ciascuna alternativa."""
-        if not elemento.candidati:
-            return f"P{elemento.id_posizione}: [Vuota]"
-        righe = [
-            f"P{elemento.id_posizione}: "
-            f"{cls._etichetta_breve_esercizio(elemento.candidati[0])}"
-        ]
-        righe.extend(
-            f"  • {cls._etichetta_breve_esercizio(esercizio)}"
-            for esercizio in elemento.candidati[1:]
+    def _elemento_per_id(self, id_posizione: int | None):
+        """Posizione del compositore con l'id indicato, se ancora presente."""
+        if id_posizione is None:
+            return None
+        return next(
+            (
+                elemento for elemento in self.compositore.elementi
+                if elemento.id_posizione == id_posizione
+            ),
+            None,
         )
-        if elemento.numero_estrazioni > 1:
-            righe.append(f"  {elemento.numero_estrazioni} estrazioni")
-        return "\n".join(righe)
+
+    @staticmethod
+    def _aggiungi_candidato(elemento, esercizio) -> bool:
+        """Aggiunge un'alternativa evitando duplicati nella stessa posizione."""
+        if any(
+            candidato.chiave_univoca == esercizio.chiave_univoca
+            for candidato in elemento.candidati
+        ):
+            return False
+        elemento.candidati.append(esercizio)
+        return True
+
+    def _estrai_alternativa(self, elemento, indice: int | None):
+        """Rimuove e restituisce l'alternativa; elimina la posizione se resta vuota."""
+        if indice is None or not (0 <= indice < len(elemento.candidati)):
+            return None
+        esercizio = elemento.candidati.pop(indice)
+        if not elemento.candidati:
+            # rimuovi_posizione rinumera le posizioni rimaste: il chiamante
+            # deve usare i riferimenti agli oggetti, non gli id catturati prima.
+            self.compositore.rimuovi_posizione(elemento.id_posizione)
+        return esercizio
+
+    def _ricevi_nuova_posizione(self, dati: DatiTrascinamentoEsercizio) -> None:
+        """Rilascio nel vuoto: l'esercizio fonda una nuova posizione."""
+        esercizio = None
+        if dati.proviene_da_composizione:
+            origine = self._elemento_per_id(dati.id_posizione)
+            if origine is not None:
+                esercizio = self._estrai_alternativa(
+                    origine, dati.indice_alternativa
+                )
+        else:
+            esercizio = self._catalogo_esercizi.get(dati.chiave_esercizio)
+        if esercizio is None:
+            return
+        elemento = self.compositore.aggiungi_posizione(
+            [esercizio], self.PUNTI_INIZIALI
+        )
+        self.refresh_composition(elemento.id_posizione)
+
+    def _ricevi_alternativa(
+        self, dati: DatiTrascinamentoEsercizio, id_destinazione: int
+    ) -> None:
+        """Rilascio su una scheda: l'esercizio diventa alternativa della posizione."""
+        destinazione = self._elemento_per_id(id_destinazione)
+        if destinazione is None:
+            return
+        if dati.proviene_da_composizione:
+            if dati.id_posizione == id_destinazione:
+                return
+            origine = self._elemento_per_id(dati.id_posizione)
+            if origine is None:
+                return
+            esercizio = self._estrai_alternativa(
+                origine, dati.indice_alternativa
+            )
+        else:
+            esercizio = self._catalogo_esercizi.get(dati.chiave_esercizio)
+        if esercizio is None:
+            return
+        self._aggiungi_candidato(destinazione, esercizio)
+        self.refresh_composition(destinazione.id_posizione)
+
+    def _ricevi_eliminazione(self, id_posizione: int, indice: int) -> None:
+        elemento = self._elemento_per_id(id_posizione)
+        if elemento is None or not (0 <= indice < len(elemento.candidati)):
+            return
+        del elemento.candidati[indice]
+        if not elemento.candidati:
+            self.compositore.rimuovi_posizione(id_posizione)
+            self.refresh_composition()
+        else:
+            self.refresh_composition(elemento.id_posizione)
 
     def refresh_composition(self, id_selezionato: int | None = None) -> None:
         preferito = (
@@ -649,82 +770,18 @@ class GenerateTab(QWidget):
         )
         self._sincronizzazione_posizione = True
         try:
-            self._righe_composizione.clear()
-            self.composition.clear()
-            for elemento in self.compositore.elementi:
-                id_posizione = elemento.id_posizione
-                # Il testo va solo nel widget: l'item resta senza testo per
-                # evitare il doppio disegno (delegate + widget) sovrapposto.
-                etichetta = self._testo_posizione(elemento)
-                elemento_list = QListWidgetItem(self.composition)
-                elemento_list.setData(Qt.UserRole, id_posizione)
-                elemento_list.setSizeHint(QSize(10, 56))
-                riga = ElementoComposizioneRiga()
-                riga.impostaNome(etichetta)
-                riga.altezzaCambiata.connect(
-                    self._aggiorna_altezze_composizione
-                )
-                riga.impostaPunteggio(elemento.punteggio)
-                riga.rimuovi.connect(partial(self.remove_position, id_posizione))
-                riga.su.connect(partial(self.move_position, id_posizione, -1))
-                riga.giu.connect(partial(self.move_position, id_posizione, 1))
-                riga.punteggioCambiato.connect(
-                    partial(self.imposta_punteggio, id_posizione)
-                )
-                self.composition.setItemWidget(elemento_list, riga)
-                self._righe_composizione[id_posizione] = riga
             self._popola_menu_posizioni(preferito)
-            attuale = self._id_posizione_selezionata()
-            if attuale is not None:
-                for riga in range(self.composition.count()):
-                    if self.composition.item(riga).data(Qt.UserRole) == attuale:
-                        self.composition.setCurrentRow(riga)
-                        break
+            self.composition.imposta_posizioni(
+                list(self.compositore.elementi),
+                self._id_posizione_selezionata(),
+            )
         finally:
             self._sincronizzazione_posizione = False
-        self._aggiorna_altezze_composizione()
-
-    def resizeEvent(self, evento) -> None:
-        super().resizeEvent(evento)
-        self._aggiorna_altezze_composizione()
-
-    def _aggiorna_altezze_composizione(self) -> None:
-        """Ricalcola le righe quando cambia la larghezza disponibile."""
-        larghezza = max(self.composition.viewport().width() - 2, 220)
-        for indice in range(self.composition.count()):
-            elemento = self.composition.item(indice)
-            riga = self.composition.itemWidget(elemento)
-            if riga is None:
-                continue
-            dimensione = QSize(larghezza, riga.altezza_per_larghezza(larghezza))
-            if elemento.sizeHint() != dimensione:
-                elemento.setSizeHint(dimensione)
 
     def imposta_punteggio(self, id_posizione: int, valore: float) -> None:
-        elemento = next(
-            (
-                elem for elem in self.compositore.elementi
-                if elem.id_posizione == id_posizione
-            ),
-            None,
-        )
-        if elemento is None:
-            return
-        elemento.punteggio = float(valore)
-        riga = self._righe_composizione.get(id_posizione)
-        if riga is not None:
-            riga.impostaNome(self._testo_posizione(elemento))
-
-    def remove_position(self, id_posizione: int | None = None) -> None:
-        if id_posizione is None:
-            corrente = self.composition.currentItem()
-            if corrente is None:
-                return
-            id_posizione = corrente.data(Qt.UserRole)
-        if id_posizione is None:
-            return
-        self.compositore.rimuovi_posizione(int(id_posizione))
-        self.refresh_composition()
+        elemento = self._elemento_per_id(id_posizione)
+        if elemento is not None:
+            elemento.punteggio = float(valore)
 
     def move_position(self, id_posizione: int, delta: int) -> None:
         indice = next(
@@ -739,8 +796,9 @@ class GenerateTab(QWidget):
         destinazione = indice + delta
         if 0 <= destinazione < len(self.compositore.elementi):
             self.compositore.sposta_posizione(indice, destinazione)
-            self.refresh_composition(id_posizione)
-            self.composition.setCurrentRow(destinazione)
+            # sposta_posizione rinumera gli id in base al nuovo ordine: la
+            # posizione spostata ora ha l'id della destinazione (1-based).
+            self.refresh_composition(destinazione + 1)
 
     def clear_composition(self) -> None:
         self.compositore.svuota()
@@ -782,7 +840,7 @@ class GenerateTab(QWidget):
             return None
 
         personalizzazioni = chiedi_personalizzazione(
-            self, assegnazioni, self.compositore
+            self, assegnazioni, self.compositore, contesto="genera"
         )
         if personalizzazioni is None:
             return None
@@ -824,27 +882,34 @@ class GenerateTab(QWidget):
             self._chiudi_anteprima_hover()
         return super().eventFilter(oggetto, evento)
 
-    def mostra_anteprima_esercizio(self, item: QListWidgetItem) -> None:
-        """Mostra l'esempio stabile al passaggio del mouse, senza modali."""
-        esercizio = item.data(Qt.UserRole)
-        if not isinstance(esercizio, InfoEsercizio):
+    def _mostra_anteprima_breve(
+        self, esercizio: InfoEsercizio, ancora: QWidget | None = None
+    ) -> None:
+        """Mostra solo la traccia, senza modali, durante l'hover.
+
+        ``ancora`` è l'elenco accanto al quale posizionare il riquadro: per il
+        catalogo è la lista di sinistra, per le schede della composizione è
+        ``None`` (l'anteprima segue il cursore).
+        """
+        if trascinamento_in_corso() or not isinstance(esercizio, InfoEsercizio):
             return
-        identificativo = str(esercizio.id_esercizio)
-        # itemEntered e l'event filter della riga possono segnalare lo stesso
-        # ingresso: in quel caso non rifacciamo nulla.
+        identificativo = str(esercizio.chiave_univoca)
         if (
             self._anteprima_hover is not None
             and self._anteprima_id == identificativo
             and self._anteprima_hover.isVisible()
         ):
+            posiziona_anteprima(self._anteprima_hover, ancora)
             return
 
-        self.ultima_anteprima = genera_anteprima_esercizio(
-            esercizio,
-            self.PUNTI_INIZIALI,
-            self.font_size.value(),
-            mostra_punteggio=False,
-        )
+        try:
+            self.ultima_anteprima = genera_anteprima_testo_esercizio(
+                esercizio,
+                self.PUNTI_INIZIALI,
+                self.font_size.value(),
+            )
+        except Exception as exc:  # l'anteprima non deve bloccare la finestra
+            self.ultima_anteprima = genera_anteprima_messaggio(str(exc))
 
         # Una sola QWebEngineView per tutta la sessione: crearla e distruggerla
         # a ogni movimento del mouse provocava un crash nativo in Qt6Core.
@@ -856,12 +921,35 @@ class GenerateTab(QWidget):
             self._anteprima_hover, self._anteprima_view = crea_anteprima(self)
             self._anteprima_id = None
 
+        self._anteprima_hover.resize(460, 280)
         if self._anteprima_id != identificativo:
             self._anteprima_view.setHtml(self.ultima_anteprima)
             self._anteprima_id = identificativo
 
-        posiziona_anteprima(self._anteprima_hover, self.exercise_list)
+        posiziona_anteprima(self._anteprima_hover, ancora)
         self._anteprima_hover.show()
+
+    def _apri_anteprima_completa(self, esercizio: InfoEsercizio) -> None:
+        """Apre la modale con titolo, traccia e svolgimento dell'esercizio."""
+        if trascinamento_in_corso() or not isinstance(esercizio, InfoEsercizio):
+            return
+        self._chiudi_anteprima_hover()
+        try:
+            html = genera_anteprima_esercizio(
+                esercizio,
+                self.PUNTI_INIZIALI,
+                self.font_size.value(),
+                mostra_soluzione=True,
+                mostra_punteggio=False,
+                titolo=esercizio.nome_visualizzato,
+            )
+        except Exception as exc:  # l'anteprima non deve bloccare la finestra
+            html = genera_anteprima_messaggio(str(exc))
+        if self._anteprima_completa is None or not isValid(
+            self._anteprima_completa
+        ):
+            self._anteprima_completa = DialogoAnteprimaCompleta(self)
+        self._anteprima_completa.mostra(html, esercizio.nome_visualizzato)
 
     def generate_singles(self) -> None:
         try:
@@ -908,17 +996,20 @@ class LevelsTab(QWidget):
         self.services = services
         self.verifiche_generate: list = []
         self.ultime_assegnazioni: list[AssegnazioneVerifica] = []
-        self.personalizzazioni_alunni: dict[str, set[int]] = {}
+        self.personalizzazioni_alunni: dict[
+            str, set[int] | PersonalizzazioneVerifica
+        ] = {}
+
         # Stessa anteprima al passaggio del mouse usata dalle altre pagine.
         self.ultima_anteprima = ""
         self._anteprima_hover: QDialog | None = None
         self._anteprima_view: QWebEngineView | None = None
         self._anteprima_id: str | None = None
+        self._anteprima_completa: DialogoAnteprimaCompleta | None = None
         carica_ui(self, "LevelsTab")
         self.materia = w(self, "materia", QComboBox)
         self.library = w(self, "library", QComboBox)
         self.livello = w(self, "livello", QComboBox)
-        self.quantita = w(self, "quantita", QSpinBox)
         self.cartella = self.materia  # nome usato nelle istruzioni
         self.contenitore_posizioni = self.findChild(QLayout, "layout")
 
@@ -943,8 +1034,6 @@ class LevelsTab(QWidget):
         if self.materia.count() == 0:
             self.materia.addItems(["Matematica", "Fisica"])
         self.livello.clear()
-        self.quantita.setRange(1, 1000)
-        self.quantita.setValue(1)
         self.contenitore_posizioni.setAlignment(Qt.AlignTop)
         self.contenitore_posizioni.setContentsMargins(4, 4, 4, 4)
 
@@ -1024,7 +1113,14 @@ class LevelsTab(QWidget):
                 verifiche_per_pagina=analisi.verifiche_per_pagina,
                 spaziatura_minima=self.spaziatura_minima.value(),
             )
-            return html
+            # Stessa trasformazione dell'HTML/PDF finale: anteprima identica.
+            per_pagina = max(1, int(analisi.verifiche_per_pagina or 1))
+            return applica_opzioni_output(
+                html,
+                self.dialogo_anteprima.tipo_impaginazione(),
+                altezza_massima_scheda=altezza_utile_pagina(cfg.formato_pagina)
+                / per_pagina,
+            )
         except Exception as exc:  # l'anteprima non deve bloccare la finestra
             return genera_anteprima_messaggio(
                 f"Anteprima non disponibile: {exc}"
@@ -1119,40 +1215,53 @@ class LevelsTab(QWidget):
             return
 
         widget = LevelGroupWidget(
-            self.materia.currentText(), lib.nome, livello,
-            esercizi, self.quantita.value(), self,
+            self.materia.currentText(), lib.nome, livello, esercizi, parent=self
         )
         widget.cestino.clicked.connect(
             lambda _checked=False, w=widget: self.rimuovi_gruppo(w)
         )
-        self._collega_anteprima(widget)
+        widget.spostamentoRichiesto.connect(
+            partial(self.sposta_gruppo, widget)
+        )
+        widget.anteprimaHover.connect(self._mostra_anteprima_breve)
+        widget.anteprimaLasciata.connect(self._chiudi_anteprima_hover)
+        widget.anteprimaCompletaRichiesta.connect(
+            self._apri_anteprima_completa
+        )
         self.posizioni.append(widget)
         self.contenitore_posizioni.addWidget(widget)
+        self._aggiorna_limiti_posizioni()
+
+    def sposta_gruppo(self, widget: LevelGroupWidget, delta: int) -> None:
+        """Riordina il livello nella lista mantenendo allineati widget e modello."""
+        if widget not in self.posizioni:
+            return
+        indice = self.posizioni.index(widget)
+        destinazione = indice + delta
+        if not (0 <= destinazione < len(self.posizioni)):
+            return
+        self.posizioni.pop(indice)
+        self.posizioni.insert(destinazione, widget)
+        self.contenitore_posizioni.removeWidget(widget)
+        self.contenitore_posizioni.insertWidget(destinazione, widget)
+        self._aggiorna_limiti_posizioni()
+
+    def _aggiorna_limiti_posizioni(self) -> None:
+        totale = len(self.posizioni)
+        for indice, widget in enumerate(self.posizioni):
+            widget.imposta_limiti(indice, totale)
 
     def rimuovi_gruppo(self, widget: LevelGroupWidget) -> None:
         if widget not in self.posizioni:
             return
-        self._scollega_anteprima(widget)
+        self._chiudi_anteprima_hover()
         self.posizioni.remove(widget)
         self.contenitore_posizioni.removeWidget(widget)
         widget.hide()
         widget.deleteLater()
+        self._aggiorna_limiti_posizioni()
 
     # -------------------------------------------------------------- Anteprima
-
-    def _collega_anteprima(self, widget: LevelGroupWidget) -> None:
-        vista = widget.lista.viewport()
-        vista.setMouseTracking(True)
-        vista.installEventFilter(self)
-        for pulsante in widget._pulsanti.values():
-            pulsante.installEventFilter(self)
-
-    def _scollega_anteprima(self, widget: LevelGroupWidget) -> None:
-        if isValid(widget):
-            widget.lista.viewport().removeEventFilter(self)
-            for pulsante in widget._pulsanti.values():
-                pulsante.removeEventFilter(self)
-        self._chiudi_anteprima_hover()
 
     def _chiudi_anteprima_hover(self) -> None:
         # La finestra di anteprima è unica e viene riutilizzata: nasconderla
@@ -1171,66 +1280,30 @@ class LevelsTab(QWidget):
         self._chiudi_anteprima_hover()
         super().hideEvent(evento)
 
-    def eventFilter(self, oggetto, evento) -> bool:
-        if evento.type() == QEvent.Enter and isinstance(oggetto, QPushButton):
-            esercizio = oggetto.property("esercizio")
-            if isinstance(esercizio, InfoEsercizio):
-                self.mostra_anteprima_esercizio(esercizio)
-                return True
-        if evento.type() == QEvent.Leave:
-            for widget in getattr(self, "posizioni", ()):
-                if not isValid(widget):
-                    continue
-                if oggetto is widget.lista.viewport():
-                    self._chiudi_anteprima_hover()
-                    break
-                # Uscire da un pulsante verso un altro pulsante della stessa
-                # lista non deve nascondere l'anteprima: la mostrerà il nuovo
-                # Enter. Se invece il cursore non è più su alcun pulsante, la
-                # anteprima sparisce subito.
-                if isinstance(oggetto, QPushButton) and oggetto in widget._pulsanti.values():
-                    if not self._cursore_su_pulsante():
-                        self._chiudi_anteprima_hover()
-                    break
-        return super().eventFilter(oggetto, evento)
-
-    def _cursore_su_pulsante(self) -> bool:
-        posizione = QCursor.pos()
-        for widget in getattr(self, "posizioni", ()):
-            if not isValid(widget):
-                continue
-            for pulsante in widget._pulsanti.values():
-                if isValid(pulsante) and pulsante.isVisible():
-                    punto = pulsante.mapFromGlobal(posizione)
-                    if pulsante.rect().contains(punto):
-                        return True
-        return False
-
-    def mostra_anteprima_esercizio(self, esercizio: InfoEsercizio) -> None:
-        """Mostra l'esempio stabile al passaggio del mouse, senza modali."""
-        if not isinstance(esercizio, InfoEsercizio):
+    def _mostra_anteprima_breve(
+        self, esercizio: InfoEsercizio, ancora: QWidget | None = None
+    ) -> None:
+        """Mostra solo la traccia durante l'hover sulla card del livello."""
+        if trascinamento_in_corso() or not isinstance(esercizio, InfoEsercizio):
             return
-        # Chiave univoca: in librerie diverse l'id «es1» si ripete, quindi
-        # usarlo come identificativo mostrerebbe l'anteprima sbagliata.
         identificativo = str(esercizio.chiave_univoca)
-        # L'event filter della lista e quello del pulsante possono segnalare
-        # lo stesso ingresso: in quel caso non rifacciamo nulla.
         if (
             self._anteprima_hover is not None
             and self._anteprima_id == identificativo
             and self._anteprima_hover.isVisible()
         ):
+            posiziona_anteprima(self._anteprima_hover, ancora)
             return
 
-        self.ultima_anteprima = genera_anteprima_esercizio(
-            esercizio,
-            self.PUNTI_INIZIALI,
-            self.font_size.value(),
-            mostra_punteggio=False,
-        )
+        try:
+            self.ultima_anteprima = genera_anteprima_testo_esercizio(
+                esercizio,
+                self.PUNTI_INIZIALI,
+                self.font_size.value(),
+            )
+        except Exception as exc:  # l'anteprima non deve bloccare la finestra
+            self.ultima_anteprima = genera_anteprima_messaggio(str(exc))
 
-        # Una sola QWebEngineView per tutta la sessione: crearla e distruggerla
-        # a ogni movimento del mouse provocava un crash nativo in Qt6Core.
         if (
             self._anteprima_hover is None
             or self._anteprima_view is None
@@ -1239,12 +1312,35 @@ class LevelsTab(QWidget):
             self._anteprima_hover, self._anteprima_view = crea_anteprima(self)
             self._anteprima_id = None
 
+        self._anteprima_hover.resize(460, 280)
         if self._anteprima_id != identificativo:
             self._anteprima_view.setHtml(self.ultima_anteprima)
             self._anteprima_id = identificativo
 
-        posiziona_anteprima(self._anteprima_hover, None)
+        posiziona_anteprima(self._anteprima_hover, ancora)
         self._anteprima_hover.show()
+
+    def _apri_anteprima_completa(self, esercizio: InfoEsercizio) -> None:
+        """Apre la modale con titolo, traccia e svolgimento dell'esercizio."""
+        if trascinamento_in_corso() or not isinstance(esercizio, InfoEsercizio):
+            return
+        self._chiudi_anteprima_hover()
+        try:
+            html = genera_anteprima_esercizio(
+                esercizio,
+                self.PUNTI_INIZIALI,
+                self.font_size.value(),
+                mostra_soluzione=True,
+                mostra_punteggio=False,
+                titolo=esercizio.nome_visualizzato,
+            )
+        except Exception as exc:  # l'anteprima non deve bloccare la finestra
+            html = genera_anteprima_messaggio(str(exc))
+        if self._anteprima_completa is None or not isValid(
+            self._anteprima_completa
+        ):
+            self._anteprima_completa = DialogoAnteprimaCompleta(self)
+        self._anteprima_completa.mostra(html, esercizio.nome_visualizzato)
 
     def sincronizza_con_classe(self) -> None:
         """In modalità classe i conteggi sono automatici e non modificabili."""
@@ -1292,20 +1388,40 @@ class LevelsTab(QWidget):
             services=self.services,
         )
 
-    def _posizioni_per_verifica(
+    def _selezioni_per_verifica(
         self,
         assegnazioni: list[AssegnazioneVerifica],
-        personalizzazioni: dict[str, set[int]],
+        personalizzazioni: dict[str, set[int] | PersonalizzazioneVerifica],
         compositore: CompositoreVerifiche,
-    ) -> list[set[int] | None]:
+    ) -> list[PersonalizzazioneVerifica | None]:
+        """Normalizza vecchie e nuove personalizzazioni per la pianificazione."""
         valide = {elemento.id_posizione for elemento in compositore.elementi}
-        risultato: list[set[int] | None] = []
+        risultato: list[PersonalizzazioneVerifica | None] = []
         for assegnazione in assegnazioni:
             if not assegnazione.semplificata:
                 risultato.append(None)
                 continue
             scelte = personalizzazioni.get(assegnazione.chiave_personalizzazione)
-            risultato.append(valide if scelte is None else set(scelte) & valide)
+            if scelte is None:
+                risultato.append(PersonalizzazioneVerifica(posizioni=set(valide)))
+            elif isinstance(scelte, PersonalizzazioneVerifica):
+                risultato.append(PersonalizzazioneVerifica(
+                    posizioni=set(scelte.posizioni) & valide,
+                    alternative={
+                        posizione: set(chiavi)
+                        for posizione, chiavi in scelte.alternative.items()
+                        if posizione in valide
+                    },
+                    quantita={
+                        posizione: int(valore)
+                        for posizione, valore in scelte.quantita.items()
+                        if posizione in valide
+                    },
+                ))
+            else:
+                risultato.append(PersonalizzazioneVerifica(
+                    posizioni=set(scelte) & valide
+                ))
         return risultato
 
     def genera_verifiche(
@@ -1333,18 +1449,31 @@ class LevelsTab(QWidget):
             return None
 
         personalizzazioni = chiedi_personalizzazione(
-            self, assegnazioni, compositore
+            self, assegnazioni, compositore, contesto="livelli"
         )
         if personalizzazioni is None:
             return None
         self.personalizzazioni_alunni = personalizzazioni
 
         gruppi = gruppi_da_elementi(compositore.elementi)
-        posizioni_per_verifica = self._posizioni_per_verifica(
+        selezioni = self._selezioni_per_verifica(
             assegnazioni, personalizzazioni, compositore
         )
+        posizioni_per_verifica = [
+            None if scelta is None else scelta.posizioni for scelta in selezioni
+        ]
+        alternative_per_verifica = [
+            None if scelta is None else scelta.alternative for scelta in selezioni
+        ]
+        quantita_per_verifica = [
+            None if scelta is None else scelta.quantita for scelta in selezioni
+        ]
         pianificazioni = pianifica_verifiche_livelli_per_assegnazioni(
-            gruppi, posizioni_per_verifica, seed=cfg.seed
+            gruppi,
+            posizioni_per_verifica,
+            seed=cfg.seed,
+            alternative_per_verifica=alternative_per_verifica,
+            quantita_per_verifica=quantita_per_verifica,
         )
 
         verifiche = genera_verifiche_da_assegnazioni(
@@ -1567,6 +1696,14 @@ class MeasuresTab(QWidget):
 
 
 class LibrariesTab(QWidget):
+    """Cartelle/librerie disponibili e composizione del testo per l'IA.
+
+    Il testo è composto a sezioni selezionabili: le parti automatiche sono
+    lette dal codice con AST (API del motore, modalità, import consentiti), il
+    contratto dal documento VLIB in ``docs_ai``, più un esempio, l'elenco
+    delle librerie e la richiesta libera dell'utente.
+    """
+
     def __init__(self, services: V2Services) -> None:
         super().__init__()
         self.services = services
@@ -1574,6 +1711,16 @@ class LibrariesTab(QWidget):
         self.folders = w(self, "folders", QListWidget)
         self.libraries = w(self, "libraries", QListWidget)
         self.context = w(self, "context", QPlainTextEdit)
+        self.richiesta = w(self, "richiesta", QPlainTextEdit)
+        self.esempio = w(self, "esempio", QComboBox)
+        self.sezioni = {
+            "api": w(self, "sezione_api", QCheckBox),
+            "contratto": w(self, "sezione_contratto", QCheckBox),
+            "modalita": w(self, "sezione_modalita", QCheckBox),
+            "sandbox": w(self, "sezione_sandbox", QCheckBox),
+            "esempio": w(self, "sezione_esempio", QCheckBox),
+            "librerie": w(self, "sezione_librerie", QCheckBox),
+        }
         self.folders.clear()
         self.libraries.clear()
         self.context.clear()
@@ -1582,10 +1729,29 @@ class LibrariesTab(QWidget):
         w(self, "rimuovi", QPushButton).clicked.connect(self.remove_folder)
         w(self, "ricarica", QPushButton).clicked.connect(self.reload)
         w(self, "crea", QPushButton).clicked.connect(self.create_library)
-        w(self, "genera_contesto", QPushButton).clicked.connect(self.generate_context)
-        w(self, "splitter", QSplitter).setSizes([400, 700])
+        w(self, "genera_testo", QPushButton).clicked.connect(self.genera_testo)
+        w(self, "copia", QPushButton).clicked.connect(self.copia)
+        w(self, "salva", QPushButton).clicked.connect(self.salva)
+        w(self, "splitter", QSplitter).setSizes([380, 760])
+
+        # L'anteprima si aggiorna da sola, con un breve debounce, quando
+        # cambiano richiesta o sezioni: nessun file viene scritto.
+        self._timer_anteprima = QTimer(self)
+        self._timer_anteprima.setSingleShot(True)
+        self._timer_anteprima.setInterval(250)
+        self._timer_anteprima.timeout.connect(self.genera_testo)
+        self.richiesta.textChanged.connect(self._timer_anteprima.start)
+        self.esempio.currentIndexChanged.connect(self._timer_anteprima.start)
+        for casella in self.sezioni.values():
+            casella.stateChanged.connect(self._timer_anteprima.start)
+        self.esempio.setEnabled(self.sezioni["esempio"].isChecked())
+        self.sezioni["esempio"].toggled.connect(self.esempio.setEnabled)
+
         self.reload()
 
+    # ------------------------------------------------------------------
+    # Cartelle e librerie
+    # ------------------------------------------------------------------
     def reload(self) -> None:
         self.services.ricarica_librerie()
         self.folders.clear()
@@ -1595,6 +1761,8 @@ class LibrariesTab(QWidget):
         for lib in self.services.gestore.librerie:
             stato = "OK" if not lib.errore else lib.errore
             self.libraries.addItem(f"{lib.materia} / {lib.nome} - {stato}")
+        self._popola_esempi()
+        self.genera_testo()
 
     def add_folder(self) -> None:
         cartella = QFileDialog.getExistingDirectory(self, "Seleziona cartella librerie")
@@ -1653,7 +1821,7 @@ class LibrariesTab(QWidget):
                     '    FINE DATI\n'
                     '    CODICE\n'
                     'def genera(dati):\n'
-                    '    return ["Calcola 1 + 1.", "Risultato: 2", "2"]\n'
+                    '    return ["1 + 1", "Risultato: 2", "2"]\n'
                     'FINE CODICE\n'
                     '  FINE ESERCIZIO\n'
                     'FINE LIBRERIA\n',
@@ -1661,108 +1829,67 @@ class LibrariesTab(QWidget):
                 )
             self.reload()
 
-    def generate_context(self) -> None:
-        valide = [lib for lib in self.services.gestore.librerie if not lib.errore]
-        self.context.setPlainText(genera_contesto_ai(ROOT, valide))
+    # ------------------------------------------------------------------
+    # Testo per l'IA
+    # ------------------------------------------------------------------
+    def _popola_esempi(self) -> None:
+        selezionato = self.esempio.currentData()
+        self.esempio.blockSignals(True)
+        try:
+            self.esempio.clear()
+            for percorso in elenca_esempi(ROOT):
+                self.esempio.addItem(
+                    percorso.relative_to(ROOT).as_posix(), percorso
+                )
+            if selezionato is not None:
+                indice = self.esempio.findData(selezionato)
+                if indice >= 0:
+                    self.esempio.setCurrentIndex(indice)
+        finally:
+            self.esempio.blockSignals(False)
 
+    def _sezioni_scelte(self) -> list[str]:
+        return [
+            nome for nome, casella in self.sezioni.items() if casella.isChecked()
+        ]
 
-class ModifyTab(QWidget):
-    def __init__(self, services: V2Services) -> None:
-        super().__init__()
-        self.services = services
-        carica_ui(self, "ModifyTab")
-        self.files = w(self, "files", QListWidget)
-        self.backups = w(self, "backups", QListWidget)
-        self.editor = w(self, "editor", QPlainTextEdit)
-        self.files.clear()
-        self.backups.clear()
+    def genera_testo(self) -> None:
+        """Ricompone l'anteprima con le sezioni e la richiesta correnti."""
+        esempio = self.esempio.currentData()
+        testo = componi_contesto(
+            ROOT,
+            librerie=[
+                lib for lib in self.services.gestore.librerie if not lib.errore
+            ],
+            richiesta=self.richiesta.toPlainText(),
+            sezioni=self._sezioni_scelte(),
+            esempio=Path(esempio) if esempio else None,
+        )
+        self.context.setPlainText(testo)
 
-        w(self, "ricarica", QPushButton).clicked.connect(self.reload_files)
-        w(self, "ripristina", QPushButton).clicked.connect(self.restore_backup)
-        w(self, "crea", QPushButton).clicked.connect(self.create_backup)
-        w(self, "apri", QPushButton).clicked.connect(self.load_file)
-        w(self, "salva", QPushButton).clicked.connect(self.save_file)
-        w(self, "valida", QPushButton).clicked.connect(self.validate_vlib)
-        w(self, "splitter", QSplitter).setSizes([320, 700])
-        self.reload_files()
-        self.reload_backups()
+    def copia(self) -> None:
+        QApplication.clipboard().setText(self.context.toPlainText())
+        QMessageBox.information(self, "Copia", "Testo copiato negli appunti.")
 
-    def reload_files(self) -> None:
-        self.files.clear()
-        candidati = []
-        radice_librerie = ROOT / "Dati" / "Librerie"
-        candidati += sorted(radice_librerie.rglob("*.vlib"))
-        for percorso in candidati:
-            if percorso.is_file():
-                self.files.addItem(str(percorso))
-
-    def reload_backups(self) -> None:
-        self.backups.clear()
-        for backup in self.services.backup_elenco():
-            self.backups.addItem(
-                f"{backup['percorso'].name} - {backup.get('descrizione', '')}"
-            )
-
-    def load_file(self) -> None:
-        item = self.files.currentItem()
-        if not item:
+    def salva(self) -> None:
+        testo = self.context.toPlainText()
+        if not testo.strip():
+            QMessageBox.warning(self, "Salva", "Il testo è vuoto: generalo prima.")
+            return
+        percorso, _filtro = QFileDialog.getSaveFileName(
+            self,
+            "Salva il testo per l'IA",
+            str(OUTPUT / "contesto_ia.md"),
+            "Markdown (*.md);;Testo (*.txt)",
+        )
+        if not percorso:
             return
         try:
-            self.current_path = Path(item.text())
-            self.editor.setPlainText(self.current_path.read_text(encoding="utf-8"))
-        except Exception as exc:
-            QMessageBox.critical(self, "Modifica generale", str(exc))
-
-    def save_file(self) -> None:
-        percorso = getattr(self, "current_path", None)
-        if percorso is None:
-            item = self.files.currentItem()
-            percorso = Path(item.text()) if item else None
-        if percorso is None:
-            QMessageBox.warning(self, "Modifica generale", "Seleziona un file.")
+            Path(percorso).write_text(testo, encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.critical(self, "Salva", str(exc))
             return
-        try:
-            backup = self.services.crea_backup("Modifica generale", [percorso])
-            self.services.salva_testo(percorso, self.editor.toPlainText())
-            self.reload_backups()
-            QMessageBox.information(self, "Modifica generale", f"File salvato.\nBackup: {backup.name}")
-        except Exception as exc:
-            QMessageBox.critical(self, "Modifica generale", str(exc))
-
-    def validate_vlib(self) -> None:
-        try:
-            from Configurazione.librerie_vlib import analizza_testo
-            percorso = getattr(self, "current_path", Path("libreria.vlib"))
-            analizza_testo(self.editor.toPlainText(), Path(percorso))
-            QMessageBox.information(self, "Validazione", "Libreria VLB valida.")
-        except Exception as exc:
-            QMessageBox.critical(self, "Validazione VLB", str(exc))
-
-    def create_backup(self) -> None:
-        item = self.files.currentItem()
-        if not item:
-            QMessageBox.warning(self, "Backup", "Seleziona un file.")
-            return
-        backup = self.services.crea_backup("Backup manuale", [Path(item.text())])
-        self.reload_backups()
-        QMessageBox.information(self, "Backup", f"Backup creato:\n{backup}")
-
-    def restore_backup(self) -> None:
-        item = self.backups.currentItem()
-        if not item:
-            return
-        nome = item.text().split(" - ", 1)[0]
-        if QMessageBox.question(
-            self, "Ripristina", f"Ripristinare il backup {nome}?",
-            QMessageBox.Yes | QMessageBox.No,
-        ) == QMessageBox.Yes:
-            try:
-                ripristinati = self.services.ripristina_backup(BACKUP_DIR / nome)
-                QMessageBox.information(self, "Ripristino", "\n".join(ripristinati))
-            except Exception as exc:
-                QMessageBox.critical(self, "Ripristino", str(exc))
-
-
+        QMessageBox.information(self, "Salva", f"Testo salvato:\n{percorso}")
 class MainWindow(FinestraProporzionale):
     def __init__(self, percorso_configurazione=CONFIG_PATH) -> None:
         super().__init__()
@@ -1812,9 +1939,9 @@ class MainWindow(FinestraProporzionale):
             )
         self.statusBar().showMessage(messaggio)
 
-        # La disposizione grafica è un dato di configurazione, non di editor:
-        # il programma legge direttamente il file prodotto dall'editor senza
-        # importare alcun modulo di editor_grafico.
+        # La disposizione grafica è un dato di configurazione: il programma
+        # legge direttamente il file di layout senza dipendere da moduli
+        # dell'editor grafico (non più presente nel progetto).
         configurazione, avvisi, _valido = carica_configurazione(
             percorso_configurazione
         )

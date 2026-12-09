@@ -1,7 +1,7 @@
 """Configurazione grafica versionata, validata e condivisa.
 
-Il file è indipendente dalle preferenze dell'utente e può essere letto dal
-programma principale senza importare l'editor.
+Il file è indipendente dalle preferenze dell'utente: il programma principale
+lo legge direttamente.
 """
 
 from __future__ import annotations

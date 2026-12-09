@@ -47,6 +47,7 @@ StudioEspressioniWindow = _sorgente.StudioEspressioniWindow
 PannelloLibrerieVlibWidget = _sorgente.PannelloLibrerieVlibWidget
 PannelloSoluzioniWidget = _sorgente.PannelloSoluzioniWidget
 LavagnaAlberoWidget = _sorgente.LavagnaAlberoWidget
+AlgebraTab = _sorgente.AlgebraTab
 DialogoOpzioniTermine = _sorgente.DialogoOpzioniTermine
 # NodoTermine espone ``profondita`` come PROFONDITÀ AST della lavagna.
 NodoTermine = _sorgente.NodoTermine
@@ -54,6 +55,14 @@ EsercizioRandomVlib = _sorgente.EsercizioRandomVlib
 # Nome storico: genera la struttura a partire dall'obiettivo. Non ha relazione
 # con la DIFFICOLTA del .vlib né con la PRIORITÀ ALGEBRICA.
 genera_livello_da_obiettivo = _sorgente.genera_livello_da_obiettivo
+# Registro estensibile degli algoritmi del selettore contestuale.
+ALGORITMI_GENERAZIONE = _sorgente.ALGORITMI_GENERAZIONE
+ALGORITMO_PREDEFINITO = _sorgente.ALGORITMO_PREDEFINITO
+ParametroAlgoritmo = _sorgente.ParametroAlgoritmo
+SpecificaAlgoritmo = _sorgente.SpecificaAlgoritmo
+algoritmi_per_tipo = _sorgente.algoritmi_per_tipo
+specifica_algoritmo = _sorgente.specifica_algoritmo
+genera_vettore_algoritmo = _sorgente.genera_vettore_algoritmo
 ricostruisci_espressione_completa = _sorgente.ricostruisci_espressione_completa
 serializza_struttura_ast = _sorgente.serializza_struttura_ast
 prepara_html_esercizio = _sorgente.prepara_html_esercizio
@@ -66,10 +75,18 @@ __all__ = [
     "PannelloLibrerieVlibWidget",
     "PannelloSoluzioniWidget",
     "LavagnaAlberoWidget",
+    "AlgebraTab",
     "DialogoOpzioniTermine",
     "NodoTermine",
     "EsercizioRandomVlib",
     "genera_livello_da_obiettivo",
+    "ALGORITMI_GENERAZIONE",
+    "ALGORITMO_PREDEFINITO",
+    "ParametroAlgoritmo",
+    "SpecificaAlgoritmo",
+    "algoritmi_per_tipo",
+    "specifica_algoritmo",
+    "genera_vettore_algoritmo",
     "ricostruisci_espressione_completa",
     "serializza_struttura_ast",
     "prepara_html_esercizio",

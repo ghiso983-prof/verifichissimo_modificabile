@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import random
 from dataclasses import replace
 from typing import Iterable
@@ -12,6 +13,7 @@ from Configurazione.modelli import (
     ConfigurazioneGenerazione,
     ElementoComposizione,
     InfoEsercizio,
+    PersonalizzazioneVerifica,
     VerificaGenerata,
 )
 from Impaginazione.generatore_pdf import analizza_spazio
@@ -190,11 +192,54 @@ def costruisci_assegnazioni(
     return assegnazioni
 
 
+def _compositore_con_selezione(
+    compositore: CompositoreVerifiche,
+    selezione: PersonalizzazioneVerifica,
+    numero_verifica: int,
+) -> CompositoreVerifiche:
+    """Copia il compositore ammettendo solo gli esercizi scelti per la verifica.
+
+    Non modifica l'originale e non cambia il motore di estrazione: si limita a
+    costruire elementi con la lista ``candidati`` filtrata. La scelta casuale
+    (inclusa l'estrazione senza ripetizione) resta a ``CompositoreVerifiche``.
+    """
+    elementi: list[ElementoComposizione] = []
+    for elemento in compositore.elementi:
+        if elemento.id_posizione not in selezione.posizioni:
+            continue
+        candidati = [
+            esercizio for esercizio in elemento.candidati
+            if selezione.ammette(elemento.id_posizione, esercizio)
+        ]
+        if not candidati:
+            continue
+        quantita = selezione.estrazioni(
+            elemento.id_posizione, elemento.numero_estrazioni
+        )
+        if quantita > len(candidati):
+            raise ValueError(
+                f"La verifica semplificata {numero_verifica}: la posizione "
+                f"{elemento.id_posizione} richiede {quantita} "
+                f"esercizi, ma ne restano {len(candidati)} selezionati."
+            )
+        copia = copy.copy(elemento)
+        copia.candidati = candidati
+        copia.numero_estrazioni = quantita
+        elementi.append(copia)
+    if not elementi:
+        raise ValueError(
+            f"La verifica semplificata {numero_verifica} non ha esercizi attivi."
+        )
+    filtrato = copy.copy(compositore)
+    filtrato.elementi = elementi
+    return filtrato
+
+
 def genera_verifiche_da_assegnazioni(
     compositore: CompositoreVerifiche,
     configurazione: ConfigurazioneGenerazione,
     assegnazioni: list[AssegnazioneVerifica],
-    personalizzazioni: dict[str, set[int]] | None = None,
+    personalizzazioni: dict[str, set[int] | PersonalizzazioneVerifica] | None = None,
     services: V2Services | None = None,
     tipo_assegnazione: str = "crescente",
     *,
@@ -228,10 +273,26 @@ def genera_verifiche_da_assegnazioni(
     try:
         for indice, assegnazione in enumerate(assegnazioni):
             posizioni: set[int] | None = None
+            compositore_verifica = compositore
             if assegnazione.semplificata:
                 scelte = personalizzazioni.get(assegnazione.chiave_personalizzazione)
                 if scelte is None:
                     posizioni = set(posizioni_valide)
+                elif isinstance(scelte, PersonalizzazioneVerifica):
+                    posizioni = set(scelte.posizioni) & posizioni_valide
+                    if not posizioni:
+                        raise ValueError(
+                            "La verifica semplificata "
+                            f"{assegnazione.numero_verifica} non ha posizioni attive."
+                        )
+                    if scelte.alternative or scelte.quantita:
+                        compositore_verifica = _compositore_con_selezione(
+                            compositore, scelte, assegnazione.numero_verifica
+                        )
+                        posizioni = {
+                            elemento.id_posizione
+                            for elemento in compositore_verifica.elementi
+                        }
                 else:
                     posizioni = set(scelte) & posizioni_valide
                     if not posizioni:
@@ -249,7 +310,7 @@ def genera_verifiche_da_assegnazioni(
             # ripristinarlo qui farebbe ripartire ogni verifica dalla stessa
             # permutazione quando gli esercizi non consumano casualità.
             piano = None if pianificazioni is None else pianificazioni[indice]
-            generate = compositore.genera_verifiche(
+            generate = compositore_verifica.genera_verifiche(
                 cfg_verifica,
                 posizioni_facilitate=posizioni,
                 ripristina_stato=False,

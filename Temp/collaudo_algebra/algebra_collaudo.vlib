@@ -1,0 +1,311 @@
+LIBRERIA algebra_collaudo
+NOME "Algebra collaudo"
+DESCRIZIONE "Dieci esercizi algebrici con verifica dei passaggi."
+VERSIONE 1
+METODI ESTERNI
+METODO genera_prima_espressione_algebrica DA metodi
+METODO passo_espressione_algebrica DA metodi
+METODO valuta_polinomio DA metodi
+METODO PolinomioAlgebrico DA metodi
+METODO mostra_espressione DA metodi.visualizzazione
+FINE METODI ESTERNI
+ESERCIZIO Algebra 1
+DESCRIZIONE "Generazione algebrica 1."
+LIVELLO livellobase
+DATI
+n_monomi = 2
+n_visibili = 1
+n_lettere = 1
+esponente_max = 2
+FINE DATI
+CODICE
+def genera(dati):
+    from metodi import valuta_polinomio, PolinomioAlgebrico
+    esp = genera_prima_espressione_algebrica(
+        n_monomi=dati['n_monomi'], n_visibili=dati['n_visibili'],
+        n_lettere=dati['n_lettere'], esponente_max=dati['esponente_max'],
+    )
+    iniziale = esp.a_nodo(); passaggi = [iniziale]; corrente = iniziale
+    for _ in range(80):
+        nuovo, cambiato = passo_espressione_algebrica(corrente, tutte=False)
+        if not cambiato: break
+        passaggi.append(nuovo); corrente = nuovo
+    totale = PolinomioAlgebrico()
+    for elemento in corrente:
+        totale = totale.somma(valuta_polinomio(elemento))
+    assert totale.normalizzato() == esp.risultato()
+    soluzione = ''.join('<p>' + mostra_espressione(v) + '</p>' for v in passaggi)
+    return [mostra_espressione(iniziale), soluzione, str(esp.risultato())]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Algebra 2
+DESCRIZIONE "Generazione algebrica 2."
+LIVELLO livellobase
+DATI
+n_monomi = 3
+n_visibili = 2
+n_lettere = 2
+esponente_max = 3
+FINE DATI
+CODICE
+def genera(dati):
+    from metodi import valuta_polinomio, PolinomioAlgebrico
+    esp = genera_prima_espressione_algebrica(
+        n_monomi=dati['n_monomi'], n_visibili=dati['n_visibili'],
+        n_lettere=dati['n_lettere'], esponente_max=dati['esponente_max'],
+    )
+    iniziale = esp.a_nodo(); passaggi = [iniziale]; corrente = iniziale
+    for _ in range(80):
+        nuovo, cambiato = passo_espressione_algebrica(corrente, tutte=False)
+        if not cambiato: break
+        passaggi.append(nuovo); corrente = nuovo
+    totale = PolinomioAlgebrico()
+    for elemento in corrente:
+        totale = totale.somma(valuta_polinomio(elemento))
+    assert totale.normalizzato() == esp.risultato()
+    soluzione = ''.join('<p>' + mostra_espressione(v) + '</p>' for v in passaggi)
+    return [mostra_espressione(iniziale), soluzione, str(esp.risultato())]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Algebra 3
+DESCRIZIONE "Generazione algebrica 3."
+LIVELLO livellobase
+DATI
+n_monomi = 4
+n_visibili = 3
+n_lettere = 3
+esponente_max = 4
+FINE DATI
+CODICE
+def genera(dati):
+    from metodi import valuta_polinomio, PolinomioAlgebrico
+    esp = genera_prima_espressione_algebrica(
+        n_monomi=dati['n_monomi'], n_visibili=dati['n_visibili'],
+        n_lettere=dati['n_lettere'], esponente_max=dati['esponente_max'],
+    )
+    iniziale = esp.a_nodo(); passaggi = [iniziale]; corrente = iniziale
+    for _ in range(80):
+        nuovo, cambiato = passo_espressione_algebrica(corrente, tutte=False)
+        if not cambiato: break
+        passaggi.append(nuovo); corrente = nuovo
+    totale = PolinomioAlgebrico()
+    for elemento in corrente:
+        totale = totale.somma(valuta_polinomio(elemento))
+    assert totale.normalizzato() == esp.risultato()
+    soluzione = ''.join('<p>' + mostra_espressione(v) + '</p>' for v in passaggi)
+    return [mostra_espressione(iniziale), soluzione, str(esp.risultato())]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Algebra 4
+DESCRIZIONE "Generazione algebrica 4."
+LIVELLO livellobase
+DATI
+n_monomi = 5
+n_visibili = 4
+n_lettere = 1
+esponente_max = 5
+FINE DATI
+CODICE
+def genera(dati):
+    from metodi import valuta_polinomio, PolinomioAlgebrico
+    esp = genera_prima_espressione_algebrica(
+        n_monomi=dati['n_monomi'], n_visibili=dati['n_visibili'],
+        n_lettere=dati['n_lettere'], esponente_max=dati['esponente_max'],
+    )
+    iniziale = esp.a_nodo(); passaggi = [iniziale]; corrente = iniziale
+    for _ in range(80):
+        nuovo, cambiato = passo_espressione_algebrica(corrente, tutte=False)
+        if not cambiato: break
+        passaggi.append(nuovo); corrente = nuovo
+    totale = PolinomioAlgebrico()
+    for elemento in corrente:
+        totale = totale.somma(valuta_polinomio(elemento))
+    assert totale.normalizzato() == esp.risultato()
+    soluzione = ''.join('<p>' + mostra_espressione(v) + '</p>' for v in passaggi)
+    return [mostra_espressione(iniziale), soluzione, str(esp.risultato())]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Algebra 5
+DESCRIZIONE "Generazione algebrica 5."
+LIVELLO livellobase
+DATI
+n_monomi = 6
+n_visibili = 5
+n_lettere = 2
+esponente_max = 2
+FINE DATI
+CODICE
+def genera(dati):
+    from metodi import valuta_polinomio, PolinomioAlgebrico
+    esp = genera_prima_espressione_algebrica(
+        n_monomi=dati['n_monomi'], n_visibili=dati['n_visibili'],
+        n_lettere=dati['n_lettere'], esponente_max=dati['esponente_max'],
+    )
+    iniziale = esp.a_nodo(); passaggi = [iniziale]; corrente = iniziale
+    for _ in range(80):
+        nuovo, cambiato = passo_espressione_algebrica(corrente, tutte=False)
+        if not cambiato: break
+        passaggi.append(nuovo); corrente = nuovo
+    totale = PolinomioAlgebrico()
+    for elemento in corrente:
+        totale = totale.somma(valuta_polinomio(elemento))
+    assert totale.normalizzato() == esp.risultato()
+    soluzione = ''.join('<p>' + mostra_espressione(v) + '</p>' for v in passaggi)
+    return [mostra_espressione(iniziale), soluzione, str(esp.risultato())]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Algebra 6
+DESCRIZIONE "Generazione algebrica 6."
+LIVELLO livellobase
+DATI
+n_monomi = 2
+n_visibili = 2
+n_lettere = 3
+esponente_max = 3
+FINE DATI
+CODICE
+def genera(dati):
+    from metodi import valuta_polinomio, PolinomioAlgebrico
+    esp = genera_prima_espressione_algebrica(
+        n_monomi=dati['n_monomi'], n_visibili=dati['n_visibili'],
+        n_lettere=dati['n_lettere'], esponente_max=dati['esponente_max'],
+    )
+    iniziale = esp.a_nodo(); passaggi = [iniziale]; corrente = iniziale
+    for _ in range(80):
+        nuovo, cambiato = passo_espressione_algebrica(corrente, tutte=False)
+        if not cambiato: break
+        passaggi.append(nuovo); corrente = nuovo
+    totale = PolinomioAlgebrico()
+    for elemento in corrente:
+        totale = totale.somma(valuta_polinomio(elemento))
+    assert totale.normalizzato() == esp.risultato()
+    soluzione = ''.join('<p>' + mostra_espressione(v) + '</p>' for v in passaggi)
+    return [mostra_espressione(iniziale), soluzione, str(esp.risultato())]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Algebra 7
+DESCRIZIONE "Generazione algebrica 7."
+LIVELLO livellobase
+DATI
+n_monomi = 3
+n_visibili = 1
+n_lettere = 1
+esponente_max = 4
+FINE DATI
+CODICE
+def genera(dati):
+    from metodi import valuta_polinomio, PolinomioAlgebrico
+    esp = genera_prima_espressione_algebrica(
+        n_monomi=dati['n_monomi'], n_visibili=dati['n_visibili'],
+        n_lettere=dati['n_lettere'], esponente_max=dati['esponente_max'],
+    )
+    iniziale = esp.a_nodo(); passaggi = [iniziale]; corrente = iniziale
+    for _ in range(80):
+        nuovo, cambiato = passo_espressione_algebrica(corrente, tutte=False)
+        if not cambiato: break
+        passaggi.append(nuovo); corrente = nuovo
+    totale = PolinomioAlgebrico()
+    for elemento in corrente:
+        totale = totale.somma(valuta_polinomio(elemento))
+    assert totale.normalizzato() == esp.risultato()
+    soluzione = ''.join('<p>' + mostra_espressione(v) + '</p>' for v in passaggi)
+    return [mostra_espressione(iniziale), soluzione, str(esp.risultato())]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Algebra 8
+DESCRIZIONE "Generazione algebrica 8."
+LIVELLO livellobase
+DATI
+n_monomi = 4
+n_visibili = 4
+n_lettere = 2
+esponente_max = 5
+FINE DATI
+CODICE
+def genera(dati):
+    from metodi import valuta_polinomio, PolinomioAlgebrico
+    esp = genera_prima_espressione_algebrica(
+        n_monomi=dati['n_monomi'], n_visibili=dati['n_visibili'],
+        n_lettere=dati['n_lettere'], esponente_max=dati['esponente_max'],
+    )
+    iniziale = esp.a_nodo(); passaggi = [iniziale]; corrente = iniziale
+    for _ in range(80):
+        nuovo, cambiato = passo_espressione_algebrica(corrente, tutte=False)
+        if not cambiato: break
+        passaggi.append(nuovo); corrente = nuovo
+    totale = PolinomioAlgebrico()
+    for elemento in corrente:
+        totale = totale.somma(valuta_polinomio(elemento))
+    assert totale.normalizzato() == esp.risultato()
+    soluzione = ''.join('<p>' + mostra_espressione(v) + '</p>' for v in passaggi)
+    return [mostra_espressione(iniziale), soluzione, str(esp.risultato())]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Algebra 9
+DESCRIZIONE "Generazione algebrica 9."
+LIVELLO livellobase
+DATI
+n_monomi = 5
+n_visibili = 4
+n_lettere = 3
+esponente_max = 2
+FINE DATI
+CODICE
+def genera(dati):
+    from metodi import valuta_polinomio, PolinomioAlgebrico
+    esp = genera_prima_espressione_algebrica(
+        n_monomi=dati['n_monomi'], n_visibili=dati['n_visibili'],
+        n_lettere=dati['n_lettere'], esponente_max=dati['esponente_max'],
+    )
+    iniziale = esp.a_nodo(); passaggi = [iniziale]; corrente = iniziale
+    for _ in range(80):
+        nuovo, cambiato = passo_espressione_algebrica(corrente, tutte=False)
+        if not cambiato: break
+        passaggi.append(nuovo); corrente = nuovo
+    totale = PolinomioAlgebrico()
+    for elemento in corrente:
+        totale = totale.somma(valuta_polinomio(elemento))
+    assert totale.normalizzato() == esp.risultato()
+    soluzione = ''.join('<p>' + mostra_espressione(v) + '</p>' for v in passaggi)
+    return [mostra_espressione(iniziale), soluzione, str(esp.risultato())]
+FINE CODICE
+FINE ESERCIZIO
+
+ESERCIZIO Algebra 10
+DESCRIZIONE "Generazione algebrica 10."
+LIVELLO livellobase
+DATI
+n_monomi = 4
+n_visibili = 2
+n_lettere = 1
+esponente_max = 3
+FINE DATI
+CODICE
+def genera(dati):
+    from metodi import valuta_polinomio, PolinomioAlgebrico
+    esp = genera_prima_espressione_algebrica(
+        n_monomi=dati['n_monomi'], n_visibili=dati['n_visibili'],
+        n_lettere=dati['n_lettere'], esponente_max=dati['esponente_max'],
+    )
+    iniziale = esp.a_nodo(); passaggi = [iniziale]; corrente = iniziale
+    for _ in range(80):
+        nuovo, cambiato = passo_espressione_algebrica(corrente, tutte=False)
+        if not cambiato: break
+        passaggi.append(nuovo); corrente = nuovo
+    totale = PolinomioAlgebrico()
+    for elemento in corrente:
+        totale = totale.somma(valuta_polinomio(elemento))
+    assert totale.normalizzato() == esp.risultato()
+    soluzione = ''.join('<p>' + mostra_espressione(v) + '</p>' for v in passaggi)
+    return [mostra_espressione(iniziale), soluzione, str(esp.risultato())]
+FINE CODICE
+FINE ESERCIZIO
+FINE LIBRERIA

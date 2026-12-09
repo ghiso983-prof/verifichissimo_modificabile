@@ -482,22 +482,53 @@ def genera_anteprima_verifica_modale(
     )
 
 
+def genera_anteprima_testo_esercizio(
+    esercizio: InfoEsercizio,
+    punteggio: float = 2.0,
+    font_size: int = 16,
+) -> str:
+    """HTML minimale della sola traccia, per l'anteprima rapida su hover.
+
+    Non include titolo, metadati né svolgimento: durante il passaggio del
+    mouse deve comparire esclusivamente il testo dell'esercizio.
+    """
+    dato = esempio_deterministico(esercizio, punteggio)
+    parti = [
+        _intestazione_html(font_size),
+        "<div class='pagi'>",
+        "<div class='es-riga'>",
+        f"<span class='es-testo'>{normalizza_matematica_html(dato.testo)}</span>",
+        "</div>",
+        "</div></body></html>",
+    ]
+    return _entita_mathml_compatibili_html("".join(parti))
+
+
 def genera_anteprima_esercizio(
     esercizio: InfoEsercizio,
     punteggio: float = 2.0,
     font_size: int = 16,
     mostra_soluzione: bool = True,
     mostra_punteggio: bool = False,
+    titolo: str | None = None,
 ) -> str:
-    """Restituisce l'HTML della piccola finestra di anteprima del singolo esercizio."""
+    """Restituisce l'HTML della piccola finestra di anteprima del singolo esercizio.
+
+    ``titolo`` permette alla scheda «Genera verifiche» di mostrare il nome
+    dell'esercizio senza cambiare il comportamento storico degli altri usi.
+    """
     dato = esempio_deterministico(esercizio, punteggio)
-    titolo = html.escape(
-        str(esercizio.descrizione or f"{esercizio.libreria} - {esercizio.nome_visualizzato}")
+    intestazione = html.escape(
+        str(
+            titolo
+            or esercizio.descrizione
+            or f"{esercizio.libreria} - {esercizio.nome_visualizzato}"
+        )
     )
     parti = [
         _intestazione_html(font_size),
         "<div class='pagi'>",
-        f"<h1>{titolo}</h1>",
+        f"<h1>{intestazione}</h1>",
         "<div class='info-box'>"
         f"{html.escape(esercizio.materia)} / {html.escape(esercizio.libreria)} — "
         f"{html.escape(esercizio.etichetta_livello)} — esempio stabile"

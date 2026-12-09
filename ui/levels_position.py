@@ -1,130 +1,182 @@
-"""Gruppo di livello per la pagina «Verifiche per livelli».
+"""Componenti della pagina «Verifiche per livelli».
 
-Ogni gruppo mostra materia, libreria, livello, tutti gli esercizi del livello,
-il numero di esercizi da estrarre e il pulsante per eliminare il gruppo.
-Gli esercizi sono pulsanti verdi (disponibili) o rossi (esclusi): lo stato è
-indipendente per ciascun gruppo. I pulsanti sono disposti due per riga e il
-contenitore cresce in altezza quando aumentano le righe.
+``LevelGroupWidget`` rappresenta un livello aggiunto alla lista: intestazione
+con livello, numero di esercizi da estrarre, frecce di riordino e cestino;
+sotto, le card dei singoli esercizi in stato verde (disponibile) o rosso
+(escluso). Il segno ✓/✗ che cambia lo stato è esterno alla card, così non
+interferisce con hover e clic dell'anteprima. Le card non contengono né cestino
+né punteggio: quelle azioni appartengono esclusivamente all'intestazione del
+livello.
+
+La logica di estrazione resta in ``services/livelli.py`` e nel
+``CompositoreVerifiche``: questo modulo si occupa solo della resa grafica e
+della raccolta delle scelte dell'utente.
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QFont, QFontMetrics, QResizeEvent, QShowEvent
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFontMetrics, QResizeEvent
 from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QComboBox,
+    QFrame,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
-    QListView,
     QPushButton,
-    QSizePolicy,
+    QSpinBox,
+    QStyle,
+    QToolButton,
     QWidget,
 )
 
 from Configurazione.modelli import InfoEsercizio
 from services.livelli import GruppoLivello
 from ui.ui_caricamento import carica_ui, w
+from ui.widgets import trascinamento_in_corso
 
-# La dimensione impostata via stylesheet non modifica QWidget.font(): per
-# troncare il nome con QFontMetrics serve leggere lo stesso font impostato
-# esplicitamente sui pulsanti. Il padding laterale deve coincidere con
-# quello usato negli stili qui sotto.
-DIMENSIONE_CARATTERE = 12  # punti, usato quando non è applicato il tema
-DIMENSIONE_CARATTERE_PX = 15  # px, impostato negli stili e usato per il taglio
-PADDING_LATERALE = 14      # px
-MARGINE_INTERNO = 4        # px: bordo e spazio interno del pulsante
-ALTEZZA_MINIMA = 38        # px, uguale per tutti i pulsanti verde/rosso
-COLONNE = 2                # due pulsanti per riga
-SPAZIATURA_LISTA = 6       # px tra pulsanti e tra righe
-# Il tema applica `QListWidget::item { padding: 8px 10px }`: il pulsante viene
-# messo dentro quest'area, quindi l'item deve essere più alto del pulsante di
-# 8 px sopra e 8 px sotto. I valori vanno tenuti allineati a stile_moderno.qss.
-PADDING_ITEM_VERTICALE = 8
-PADDING_ITEM_LATERALE = 10
-LARGHEZZA_INIZIALE = 640   # usata prima che il layout assegni la larghezza
-CESTINO_CARATTERE = "\U0001F5D1"  # 🗑 wastebasket, senza variation selector
-
-VERDE = """
-QPushButton {
-    background-color: #16a34a;
-    color: #ffffff;
-    border: 1px solid #15803d;
-    border-radius: 8px;
-    padding: 10px 14px;
-    font-size: 15px;
-    font-weight: 700;
-    text-align: left;
-}
-QPushButton:hover { background-color: #15803d; }
-"""
-
-ROSSO = """
-QPushButton {
-    background-color: #dc2626;
-    color: #ffffff;
-    border: 1px solid #b91c1c;
-    border-radius: 8px;
-    padding: 10px 14px;
-    font-size: 15px;
-    font-weight: 700;
-    text-align: left;
-}
-QPushButton:hover { background-color: #b91c1c; }
-"""
+# Griglia delle card di un livello: due affiancate, poi si va a capo restando
+# nello stesso gruppo logico.
+COLONNE_ESERCIZI = 2
 
 
-class PulsanteEsercizio(QPushButton):
-    """Pulsante verde/rosso con testo su una sola riga, troncato se necessario."""
+class SchedaEsercizioLivello(QFrame):
+    """Card del titolo di un sub-esercizio di un livello.
 
-    def __init__(self, testo: str, parent: QWidget | None = None) -> None:
-        super().__init__(testo, parent)
-        self._testo_pieno = testo
-        self._larghezza = 220
-        self.setObjectName("pulsante")
-        carattere = QFont(self.font())
-        carattere.setPointSize(DIMENSIONE_CARATTERE)
-        carattere.setBold(True)
-        self.setFont(carattere)
-        self.setMinimumHeight(ALTEZZA_MINIMA)
-        self.setCheckable(True)
-        self.setChecked(True)
+    Il riquadro è verde quando l'esercizio è disponibile e rosso quando è
+    escluso. Il segno ✓/✗ che cambia lo stato vive fuori da questa card (in
+    ``RigaEsercizioLivello``), così hover e clic restano dedicati all'anteprima.
+    """
 
-    def imposta_testo(self, testo: str) -> None:
-        self._testo_pieno = testo
-        self.aggiorna_testo(self._larghezza)
+    anteprimaHover = Signal(object)
+    anteprimaLasciata = Signal()
+    anteprimaCompletaRichiesta = Signal(object)
 
-    def aggiorna_testo(self, larghezza: int) -> None:
-        # Una sola riga: il nome lungo viene troncato con i puntini invece di
-        # andare a capo, così tutti i pulsanti conservano la stessa altezza.
-        self._larghezza = max(120, int(larghezza))
-        utile = max(
-            40, self._larghezza - 2 * (PADDING_LATERALE + MARGINE_INTERNO)
+    def __init__(
+        self,
+        esercizio: InfoEsercizio,
+        disponibile: bool = True,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.esercizio = esercizio
+        self._titolo_completo = esercizio.nome_visualizzato
+        carica_ui(self, "SchedaEsercizioLivello")
+        self.titolo = w(self, "titolo", QLabel)
+        self.titolo.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.titolo.setToolTip(self._titolo_completo)
+        self.imposta_disponibile(disponibile)
+        self.setCursor(Qt.PointingHandCursor)
+        self._aggiorna_titolo()
+
+    def imposta_disponibile(self, attivo: bool) -> None:
+        """Aggiorna la resa cromatica senza toccare lo stato logico del gruppo."""
+        self.setProperty("disponibile", bool(attivo))
+        self.setToolTip(
+            "Clic per l'anteprima completa · "
+            + ("esercizio disponibile" if attivo else "esercizio escluso")
         )
-        # Lo stylesheet imposta 15 px, mentre QWidget.font() può restare su
-        # la dimensione del tema: le metriche devono usare la stessa misura
-        # del testo realmente disegnato.
-        carattere = QFont(self.font())
-        carattere.setPixelSize(DIMENSIONE_CARATTERE_PX)
-        testo = QFontMetrics(carattere).elidedText(
-            self._testo_pieno, Qt.ElideRight, utile
-        )
-        self.setText(testo)
+        for widget in (self, self.titolo):
+            stile = widget.style()
+            stile.unpolish(widget)
+            stile.polish(widget)
+            widget.update()
 
-    def sizeHint(self) -> QSize:  # noqa: N802
-        base = super().sizeHint()
-        # La larghezza assegnata è quella della cella: se si usasse la
-        # larghezza del testo, QListView disporrebbe più di due pulsanti
-        # per riga e i riquadri si sovrapporrebbero.
-        larghezza = max(120, self._larghezza)
-        altezza = max(base.height(), ALTEZZA_MINIMA)
-        return QSize(larghezza, altezza)
+    def _aggiorna_titolo(self) -> None:
+        larghezza = max(40, self.titolo.width())
+        self.titolo.setText(
+            QFontMetrics(self.titolo.font()).elidedText(
+                self._titolo_completo, Qt.ElideRight, larghezza
+            )
+        )
+
+    def resizeEvent(self, evento: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(evento)
+        self._aggiorna_titolo()
+
+    def enterEvent(self, evento) -> None:  # noqa: N802
+        super().enterEvent(evento)
+        if not trascinamento_in_corso():
+            self.anteprimaHover.emit(self.esercizio)
+
+    def leaveEvent(self, evento) -> None:  # noqa: N802
+        self.anteprimaLasciata.emit()
+        super().leaveEvent(evento)
+
+    def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.LeftButton and not trascinamento_in_corso():
+            self.anteprimaCompletaRichiesta.emit(self.esercizio)
+            evento.accept()
+            return
+        super().mouseReleaseEvent(evento)
+
+
+class RigaEsercizioLivello(QWidget):
+    """Riga di un sub-esercizio: segno di stato esterno + card del titolo.
+
+    Il segno ✓/✗ è volutamente fuori dal riquadro della card: non intercetta
+    l'hover e non confonde il clic che apre l'anteprima.
+    """
+
+    statoCambiato = Signal(str, bool)
+    anteprimaHover = Signal(object)
+    anteprimaLasciata = Signal()
+    anteprimaCompletaRichiesta = Signal(object)
+
+    def __init__(
+        self,
+        esercizio: InfoEsercizio,
+        disponibile: bool = True,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.esercizio = esercizio
+        disposizione = QHBoxLayout(self)
+        disposizione.setContentsMargins(0, 0, 0, 0)
+        disposizione.setSpacing(6)
+
+        self.stato = QToolButton(self)
+        self.stato.setFixedSize(22, 22)
+        self.stato.setCheckable(True)
+        self.stato.setChecked(bool(disponibile))
+        self.stato.setToolTip("Attiva o disattiva l'esercizio")
+        self.scheda = SchedaEsercizioLivello(esercizio, disponibile, self)
+
+        disposizione.addWidget(self.stato, 0, Qt.AlignVCenter)
+        disposizione.addWidget(self.scheda, 1)
+        self.stato.toggled.connect(self._stato_cambiato)
+        self.scheda.anteprimaHover.connect(self.anteprimaHover)
+        self.scheda.anteprimaLasciata.connect(self.anteprimaLasciata)
+        self.scheda.anteprimaCompletaRichiesta.connect(
+            self.anteprimaCompletaRichiesta
+        )
+        self._aggiorna_stato(bool(disponibile))
+
+    def _stato_cambiato(self, attivo: bool) -> None:
+        self.scheda.imposta_disponibile(attivo)
+        self._aggiorna_stato(attivo)
+        self.statoCambiato.emit(self.esercizio.chiave_univoca, attivo)
+
+    def _aggiorna_stato(self, attivo: bool) -> None:
+        self.stato.setText("✓" if attivo else "✗")
+        self.stato.setProperty("disponibile", bool(attivo))
+        stile = self.stato.style()
+        stile.unpolish(self.stato)
+        stile.polish(self.stato)
+        self.stato.update()
 
 
 class LevelGroupWidget(QGroupBox):
-    """Un livello aggiunto alla lista, con i propri esercizi indipendenti."""
+    """Un livello aggiunto alla lista, con i propri esercizi indipendenti.
+
+    Il numero di esercizi da estrarre è un controllo dell'intestazione del
+    livello (stessa posizione del punteggio in «Genera verifiche»), non della
+    singola card. Le frecce riordinano il livello nella lista esterna.
+    """
+
+    spostamentoRichiesto = Signal(int)
+    anteprimaHover = Signal(object)
+    anteprimaLasciata = Signal()
+    anteprimaCompletaRichiesta = Signal(object)
 
     def __init__(
         self,
@@ -148,173 +200,104 @@ class LevelGroupWidget(QGroupBox):
         self.quantita = max(1, int(quantita))
         if self.esercizi:
             self.quantita = min(self.quantita, len(self.esercizi))
-        else:
-            self.quantita = 0
         self._stati: dict[str, bool] = {
             esercizio.chiave_univoca: True for esercizio in self.esercizi
         }
-        self._pulsanti: dict[str, PulsanteEsercizio] = {}
-        self._elementi: dict[str, QListWidgetItem] = {}
-        self._etichette: dict[str, str] = {}
+        self._schede: dict[str, RigaEsercizioLivello] = {}
 
         carica_ui(self, "LevelGroupWidget")
-        # Il titolo non è tra le proprietà del widget radice copiate da carica_ui.
-        self.setTitle(f"{materia} · {libreria} · {livello}")
+        self.setTitle(f"{materia} · {libreria}")
 
-        self.livello = w(self, "livello", QComboBox)
-        self.cestino = w(self, "cestino", QPushButton)
-        self.lista = w(self, "lista", QListWidget)
+        self.livello = w(self, "livello", QLabel)
+        self.livello.setText(livello)
         self.conteggio = w(self, "conteggio", QLabel)
-
-        # Proprietà non serializzabili e dati segnaposto presenti nel .ui.
-        self.livello.clear()
-        self.livello.addItem(livello)
-        self.livello.setEnabled(False)
-        self.livello.setToolTip("Livello del gruppo")
-        # Il font Sans Serif del .ui non contiene il wastebasket U+1F5D1 e
-        # disegnava un glifo incomprensibile: lo si impone esplicitamente,
-        # senza variation selector, usando un font che lo contenga davvero.
-        carattere_cestino = QFont("Segoe UI Emoji")
-        carattere_cestino.setFamilies(
-            ["Segoe UI Emoji", "Segoe UI Symbol", "Segoe UI"]
-        )
-        carattere_cestino.setPointSize(DIMENSIONE_CARATTERE)
-        self.cestino.setFont(carattere_cestino)
-        self.cestino.setStyleSheet(
-            "QPushButton { font-family: 'Segoe UI Emoji', 'Segoe UI Symbol', "
-            "'Segoe UI'; font-size: 14px; padding: 0px; }"
-        )
-        self.cestino.setText(CESTINO_CARATTERE)
+        self.selettore_quantita = w(self, "quantita", QSpinBox)
+        self.selettore_quantita.valueChanged.connect(self._quantita_cambiata)
+        self.cestino = w(self, "cestino", QPushButton)
+        self.pulsante_su = w(self, "su", QToolButton)
+        self.pulsante_giu = w(self, "giu", QToolButton)
+        for pulsante, icona in (
+            (self.pulsante_su, QStyle.StandardPixmap.SP_ArrowUp),
+            (self.pulsante_giu, QStyle.StandardPixmap.SP_ArrowDown),
+            (self.cestino, QStyle.StandardPixmap.SP_TrashIcon),
+        ):
+            pulsante.setIcon(self.style().standardIcon(icona))
+        self.cestino.setText("")
         self.cestino.setProperty("danger", True)
-        self.cestino.setToolTip("Elimina il gruppo")
-        self.cestino.setFixedSize(42, ALTEZZA_MINIMA)
-        self.lista.clear()
-        self.lista.setSelectionMode(QAbstractItemView.NoSelection)
-        # IconMode + wrapping: due pulsanti per riga, poi si va a capo.
-        self.lista.setViewMode(QListView.IconMode)
-        self.lista.setFlow(QListView.LeftToRight)
-        self.lista.setWrapping(True)
-        self.lista.setResizeMode(QListView.Adjust)
-        self.lista.setMovement(QListView.Static)
-        self.lista.setSpacing(SPAZIATURA_LISTA)
-        self.lista.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
-        self.lista.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.lista.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        for esercizio in self.esercizi:
-            chiave = esercizio.chiave_univoca
-            testo = esercizio.nome_visualizzato
-            self._etichette[chiave] = testo
-            pulsante = PulsanteEsercizio(f"✓ {testo}")
-            # La pagina «Verifiche per livelli» usa questo riferimento per
-            # mostrare l'anteprima al passaggio del mouse sul pulsante.
-            pulsante.setProperty("esercizio", esercizio)
-            pulsante.setStyleSheet(VERDE)
-            pulsante.clicked.connect(
-                lambda _checked=False, c=chiave: self._alterna(c)
-            )
-            elemento = QListWidgetItem()
-            elemento.setData(Qt.UserRole, esercizio)
-            elemento.setSizeHint(pulsante.sizeHint())
-            self.lista.addItem(elemento)
-            self.lista.setItemWidget(elemento, pulsante)
-            self._pulsanti[chiave] = pulsante
-            self._elementi[chiave] = elemento
-        self._aggiorna_testo_pulsanti()
-        self._aggiorna_conteggio()
-        # Al momento della costruzione il layout non ha ancora assegnato la
-        # larghezza definitiva: questo aggiornamento differito evita i puntini
-        # visibili alla prima generazione del livello.
-        self._timer_layout = QTimer(self)
-        self._timer_layout.setSingleShot(True)
-        self._timer_layout.timeout.connect(self._aggiorna_testo_pulsanti)
-        self._timer_layout.start(0)
+        self.pulsante_su.clicked.connect(
+            lambda: self.spostamentoRichiesto.emit(-1)
+        )
+        self.pulsante_giu.clicked.connect(
+            lambda: self.spostamentoRichiesto.emit(1)
+        )
 
-    def _alterna(self, chiave: str) -> None:
+        self.contenitore_esercizi = w(self, "contenitore_esercizi", QWidget)
+        self.griglia_esercizi = self.contenitore_esercizi.layout()
+        self.griglia_esercizi.setColumnStretch(0, 1)
+        self.griglia_esercizi.setColumnStretch(1, 1)
+        numero = len(self.esercizi)
+        for indice, esercizio in enumerate(self.esercizi):
+            chiave = esercizio.chiave_univoca
+            riga = RigaEsercizioLivello(esercizio, True)
+            riga.statoCambiato.connect(self._alterna)
+            riga.anteprimaHover.connect(self.anteprimaHover)
+            riga.anteprimaLasciata.connect(self.anteprimaLasciata)
+            riga.anteprimaCompletaRichiesta.connect(
+                self.anteprimaCompletaRichiesta
+            )
+            riga_griglia = indice // COLONNE_ESERCIZI
+            colonna = indice % COLONNE_ESERCIZI
+            campitura = (
+                COLONNE_ESERCIZI
+                if indice == numero - 1 and numero % COLONNE_ESERCIZI == 1
+                else 1
+            )
+            self.griglia_esercizi.addWidget(
+                riga, riga_griglia, colonna, 1, campitura
+            )
+            self._schede[chiave] = riga
+        self._aggiorna_conteggio()
+        self._aggiorna_limite_quantita()
+
+    def _quantita_cambiata(self, valore: int) -> None:
+        self.quantita = max(1, int(valore))
+
+    def _alterna(self, chiave: str, disponibile: bool) -> None:
         if chiave not in self._stati:
             return
-        disponibile = not self._stati[chiave]
-        self._stati[chiave] = disponibile
-        pulsante = self._pulsanti[chiave]
-        pulsante.setChecked(disponibile)
-        pulsante.setStyleSheet(VERDE if disponibile else ROSSO)
-        pulsante.imposta_testo(
-            f"{'✓' if disponibile else '✗'} {self._etichette[chiave]}"
-        )
+        self._stati[chiave] = bool(disponibile)
         self._aggiorna_conteggio()
+        # Il numero di estrazioni non può mai superare gli esercizi ancora
+        # verdi: il selettore viene abbassato subito, senza attendere errori.
+        self._aggiorna_limite_quantita()
+
+    def _aggiorna_limite_quantita(self) -> None:
+        verdi = len(self.esercizi_verdi())
+        massimo = max(1, verdi)
+        bloccato = self.selettore_quantita.blockSignals(True)
+        try:
+            self.selettore_quantita.setMaximum(massimo)
+            if self.quantita > massimo:
+                self.quantita = massimo
+            self.selettore_quantita.setValue(self.quantita)
+            self.selettore_quantita.setEnabled(verdi > 0)
+        finally:
+            self.selettore_quantita.blockSignals(bloccato)
 
     def _aggiorna_conteggio(self) -> None:
         verdi = len(self.esercizi_verdi())
         rossi = len(self.esercizi) - verdi
         self.conteggio.setText(f"Disponibili: {verdi} — esclusi: {rossi}")
 
-    def _aggiorna_testo_pulsanti(self) -> None:
-        larghezza_lista = (
-            self.lista.viewport().width()
-            or self.lista.width()
-            or LARGHEZZA_INIZIALE
-        )
-        spaziatura = self.lista.spacing()
-        # QListView lascia una spaziatura anche ai margini della viewport:
-        # due celle devono stare dentro con due spazi laterali e uno centrale.
-        margini = spaziatura * (COLONNE + 1) + 2 * self.lista.frameWidth()
-        larghezza_cella = max(
-            160, (larghezza_lista - margini) // COLONNE
-        )
-        # Evita ricalcoli inutili durante updateGeometry/resizeEvent.
-        firma = (larghezza_cella, len(self._pulsanti))
-        if getattr(self, "_firma_layout", None) == firma:
-            return
-        self._firma_layout = firma
-
-        altezza_riga = ALTEZZA_MINIMA + 2 * PADDING_ITEM_VERTICALE
-        larghezza_pulsante = max(
-            120, larghezza_cella - 2 * PADDING_ITEM_LATERALE
-        )
-        for chiave, pulsante in self._pulsanti.items():
-            pulsante.aggiorna_testo(larghezza_pulsante)
-            elemento = self._elementi.get(chiave)
-            if elemento is not None:
-                elemento.setSizeHint(QSize(larghezza_cella, altezza_riga))
-
-        righe = (len(self._pulsanti) + COLONNE - 1) // COLONNE
-        if righe:
-            altezza_lista = (
-                righe * altezza_riga
-                + (righe - 1) * spaziatura
-                + 2 * self.lista.frameWidth()
-                # QListView lascia `spaziatura` px liberi sopra la prima riga:
-                # riservare lo stesso spazio sotto l'ultima evita che il bordo
-                # arrotondato del rettangolo bianco tagli i pulsanti.
-                + 2 * spaziatura
-            )
-        else:
-            altezza_lista = 0
-        self.lista.setMinimumHeight(altezza_lista)
-        self.lista.setMaximumHeight(altezza_lista)
-        # Senza questo aggiornamento i pulsanti mantengono la geometria
-        # iniziale e QListView ne mette più di due per riga.
-        self.lista.doItemsLayout()
-        self.lista.updateGeometry()
-        # Il QScrollArea ridimensiona il contenitore usando i minimi dei figli:
-        # senza questo limite l'ultimo gruppo restava tagliato di qualche
-        # pixel anche con la barra di scorrimento in fondo.
-        self.setMinimumHeight(self.sizeHint().height())
-        self.updateGeometry()
-
-    def showEvent(self, evento: QShowEvent) -> None:  # noqa: N802
-        super().showEvent(evento)
-        # Prima mostratura: qui la larghezza della viewport è finale.
-        self._aggiorna_testo_pulsanti()
-
-    def resizeEvent(self, evento: QResizeEvent) -> None:  # noqa: N802
-        super().resizeEvent(evento)
-        self._aggiorna_testo_pulsanti()
+    def imposta_limiti(self, indice: int, totale: int) -> None:
+        self.pulsante_su.setEnabled(indice > 0)
+        self.pulsante_giu.setEnabled(indice < totale - 1)
 
     def chiave_gruppo(self) -> tuple[str, str, str]:
         return (
             self.materia.casefold(),
             self.libreria.casefold(),
-            self.livello.currentText().casefold(),
+            self.livello.text().casefold(),
         )
 
     def esercizi_verdi(self) -> list[InfoEsercizio]:
@@ -343,7 +326,7 @@ class LevelGroupWidget(QGroupBox):
         return GruppoLivello(
             materia=self.materia,
             libreria=self.libreria,
-            livello=self.livello.currentText(),
+            livello=self.livello.text(),
             esercizi_verdi=tuple(self.esercizi_verdi()),
             quantita=self.quantita,
         )

@@ -9,9 +9,9 @@ import random
 import re
 import sys
 import traceback
-from typing import Any
+from typing import Any, Callable
 
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication,
@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSpinBox,
     QSplitter,
+    QStackedWidget,
     QTabWidget,
     QTextBrowser,
     QTreeWidget,
@@ -58,12 +59,14 @@ except Exception:
 # ---------------------------------------------------------------------------
 try:
     from metodi.calcoli import calcolo_totale as _lib_calcolo_totale
+    from metodi.calcoli import divisione as _lib_divisione
     from metodi.calcoli import gruppo as _lib_gruppo
     from metodi.calcoli import numero as _lib_numero
     from metodi.calcoli import prodotto as _lib_prodotto
     from metodi.calcoli import valore_elemento as _lib_valore_elemento
 except Exception:
     _lib_calcolo_totale = None
+    _lib_divisione = None
     _lib_gruppo = None
     _lib_numero = None
     _lib_prodotto = None
@@ -71,10 +74,59 @@ except Exception:
 
 try:
     from metodi.generazione import casuale_intero as _lib_casuale_intero
+    from metodi.generazione import genera_divisione_frazioni as _lib_genera_divisione_frazioni
+    from metodi.generazione import genera_divisione_interi as _lib_genera_divisione_interi
+    from metodi.generazione import genera_espressione as _lib_genera_espressione
+    from metodi.generazione import genera_espressione_da_struttura as _lib_genera_espressione_da_struttura
+    from metodi.generazione import genera_potenza_frazioni as _lib_genera_potenza_frazioni
+    from metodi.generazione import genera_potenza_interi as _lib_genera_potenza_interi
+    from metodi.generazione import genera_prodotto_da_obiettivo as _lib_genera_prodotto
+    from metodi.generazione import genera_somma_da_obiettivo as _lib_genera_somma
+    from metodi.generazione import primi_fattori as _lib_primi_fattori
     from metodi.generazione import shuffle_espressione as _lib_shuffle_espressione
+    from metodi.generazione import shuffle_matematico as _lib_shuffle_matematico
 except Exception:
     _lib_casuale_intero = None
+    _lib_genera_divisione_frazioni = None
+    _lib_genera_divisione_interi = None
+    _lib_genera_espressione = None
+    _lib_genera_espressione_da_struttura = None
+    _lib_genera_potenza_frazioni = None
+    _lib_genera_potenza_interi = None
+    _lib_genera_prodotto = None
+    _lib_genera_somma = None
+    _lib_primi_fattori = None
     _lib_shuffle_espressione = None
+    _lib_shuffle_matematico = None
+
+try:
+    from metodi.algebra import (
+        MonomioAlgebrico as _lib_MonomioAlgebrico,
+        PolinomioAlgebrico as _lib_PolinomioAlgebrico,
+        genera_divisione_monomi as _lib_genera_divisione_monomi,
+        genera_moltiplicazione_inversa as _lib_genera_moltiplicazione_inversa,
+        genera_moltiplicazione_monomi as _lib_genera_moltiplicazione_monomi,
+        genera_prima_espressione_algebrica as _lib_genera_prima_algebrica,
+        genera_somma_monomi as _lib_genera_somma_monomi,
+        genera_somma_selezionati as _lib_genera_somma_selezionati,
+        incorpora_compensazioni as _lib_incorpora_compensazioni,
+        passo_espressione_algebrica as _lib_passo_algebrica,
+        risolvi_espressione_algebrica as _lib_risolvi_algebrica,
+        valuta_polinomio as _lib_valuta_polinomio,
+    )
+except Exception:
+    _lib_MonomioAlgebrico = None
+    _lib_PolinomioAlgebrico = None
+    _lib_genera_divisione_monomi = None
+    _lib_genera_moltiplicazione_inversa = None
+    _lib_genera_moltiplicazione_monomi = None
+    _lib_genera_prima_algebrica = None
+    _lib_genera_somma_monomi = None
+    _lib_genera_somma_selezionati = None
+    _lib_incorpora_compensazioni = None
+    _lib_passo_algebrica = None
+    _lib_risolvi_algebrica = None
+    _lib_valuta_polinomio = None
 
 try:
     from metodi.svolgimento import svolgimento_passo_passo as _lib_passo_passo
@@ -230,6 +282,30 @@ def _valore_da_nodo_o_fraction(el: Any) -> Fraction:
             for f in el.get("fattori", []):
                 acc *= _valore_da_nodo_o_fraction(f)
             return acc
+        if tipo == "divisione":
+            divisore = _valore_da_nodo_o_fraction(
+                el.get("divisore", {"tipo": "numero", "valore": 1})
+            )
+            if divisore == 0:
+                raise ZeroDivisionError("Divisione per zero.")
+            return (
+                _valore_da_nodo_o_fraction(
+                    el.get("dividendo", {"tipo": "numero", "valore": 0})
+                )
+                / divisore
+            )
+        if tipo == "potenza":
+            base = _valore_da_nodo_o_fraction(
+                el.get("base", {"tipo": "numero", "valore": 1})
+            )
+            esponente = int(el.get("esponente", 1))
+            if base == 0 and esponente < 0:
+                raise ZeroDivisionError("Potenza con base zero ed esponente negativo.")
+            return base ** esponente
+        if tipo == "segnato":
+            return Fraction(int(el.get("segno", 1))) * _valore_da_nodo_o_fraction(
+                el.get("elemento", {"tipo": "numero", "valore": 0})
+            )
         if tipo == "gruppo":
             acc = sum((_valore_da_nodo_o_fraction(x) for x in el.get("elementi", [])), Fraction(0, 1))
             return -acc if int(el.get("segno", 1)) < 0 else acc
@@ -268,6 +344,31 @@ def _mostra_elemento_mml(el: dict) -> str:
         fattori = el.get("fattori", [])
         parti = [_mostra_elemento_mml(f) for f in fattori]
         return "<mo>·</mo>".join(parti)
+    if tipo == "divisione":
+        def _operando(nd: dict) -> str:
+            testo = _mostra_elemento_mml(nd)
+            if nd.get("tipo") in ("numero", "frac", "monomio", "gruppo"):
+                return testo
+            return f"<mo>(</mo>{testo}<mo>)</mo>"
+
+        return (
+            _operando(el.get("dividendo", {}))
+            + "<mo>÷</mo>"
+            + _operando(el.get("divisore", {}))
+        )
+    if tipo == "potenza":
+        base = el.get("base", {})
+        testo_base = _mostra_elemento_mml(base)
+        if base.get("tipo") not in ("numero", "frac", "monomio", "gruppo"):
+            testo_base = f"<mrow><mo>(</mo>{testo_base}<mo>)</mo></mrow>"
+        esponente = int(el.get("esponente", 1))
+        resa_esponente = (
+            ("<mo>−</mo>" if esponente < 0 else "") + f"<mn>{abs(esponente)}</mn>"
+        )
+        return f"<msup>{testo_base}{resa_esponente}</msup>"
+    if tipo == "segnato":
+        segno = "<mo>−</mo>" if int(el.get("segno", 1)) < 0 else ""
+        return segno + _mostra_elemento_mml(el.get("elemento", {}))
     if tipo == "gruppo":
         segno = "<mo>−</mo>" if int(el.get("segno", 1)) < 0 else ""
         figli = el.get("elementi", [])
@@ -341,6 +442,11 @@ def _esegui_passo_sicuro(
         if tipo == "prodotto" and (not ridotto_una_volta or per_priorita):
             val_p = _valore_da_nodo_o_fraction(el)
             nuovo.append(_nodo_da_fraction(val_p))
+            ridotto_una_volta = True
+            continue
+        if tipo == "divisione" and (not ridotto_una_volta or per_priorita):
+            val_d = _valore_da_nodo_o_fraction(el)
+            nuovo.append(_nodo_da_fraction(val_d))
             ridotto_una_volta = True
             continue
         nuovo.append(el)
@@ -463,12 +569,25 @@ def _estrai_valore_casuale(tipo_numero: str, max_den: int = 24) -> Fraction:
     if tipo_numero == "interi":
         return Fraction(_intero_random(-12, 12, escludi_zero=True), 1)
     semi = _denominatori_da_primi(2, 3, max_den=max(4, min(max_den, 36)))
-    for _ in range(100):
+    riserva: list[Fraction] = []
+    for _ in range(300):
         num = _intero_random(-9, 9, escludi_zero=True)
         den = random.choice(semi)
         f = Fraction(num, den)
-        if f != 0 and f.denominator <= max_den:
-            return f
+        if f == 0 or f.denominator <= 1 or f.denominator > max_den:
+            # In modalità frazioni non si parte mai da un intero.
+            continue
+        if abs(f.numerator) == 1:
+            riserva.append(f)
+            continue
+        return f
+    if riserva:
+        return random.choice(riserva)
+    # Riserva deterministica: cerca una coppia coprima con numeratore > 1.
+    for num in (3, 5, 7, 9, 2, 4, 6, 8):
+        for den in semi:
+            if math.gcd(num, den) == 1 and den <= max_den:
+                return Fraction(-num if random.random() < 0.5 else num, den)
     return Fraction(_intero_random(-9, 9, escludi_zero=True), random.choice(semi))
 
 
@@ -650,6 +769,359 @@ def genera_livello_da_obiettivo(
 
 
 # ---------------------------------------------------------------------------
+# Registro degli algoritmi di generazione per il selettore contestuale
+# ---------------------------------------------------------------------------
+# Per aggiungere un algoritmo (es. frazioni, catene, equazioni) basta:
+#   1. creare la funzione generatrice in ``metodi.generazione``;
+#   2. aggiungere una ``SpecificaAlgoritmo`` a ``ALGORITMI_GENERAZIONE``;
+#   3. elencare i parametri con ``ParametroAlgoritmo``.
+# ``DialogoOpzioniTermine`` costruisce da sola i controlli Qt e le pagine.
+ALGORITMO_PREDEFINITO = "espressione_mista"
+
+
+@dataclass(frozen=True)
+class ParametroAlgoritmo:
+    """Parametro modificabile di un algoritmo nel selettore contestuale.
+
+    ``tipo`` vale ``int`` (QSpinBox) oppure ``bool`` (QCheckBox).
+    ``tipi_visibili`` vuoto significa che il parametro compare per ogni tipo
+    di numero; altrimenti compare solo per i tipi elencati.
+    """
+
+    chiave: str
+    etichetta: str
+    tipo: str = "int"
+    minimo: int = 0
+    massimo: int = 100
+    predefinito: Any = 0
+    tipi_visibili: tuple[str, ...] = ()
+
+    def visibile_per(self, tipo_numero: str) -> bool:
+        return not self.tipi_visibili or tipo_numero in self.tipi_visibili
+
+
+@dataclass(frozen=True)
+class SpecificaAlgoritmo:
+    """Descrizione dichiarativa di un algoritmo selezionabile.
+
+    ``genera(obiettivo, tipo_numero, parametri)`` restituisce
+    ``(vettore, messaggio_anteprima)``. Il vettore deve avere somma uguale a
+    ``obiettivo`` per non alterare il valore del nodo espanso.
+    ``anteprima(vettore, parametri)`` prepara facoltativamente il vettore per
+    la sola resa visiva (es. parentesi esterna), senza modificare i dati.
+    """
+
+    id: str
+    nome: str
+    tipi_numero: tuple[str, ...]
+    parametri: tuple[ParametroAlgoritmo, ...]
+    genera: Callable[[Fraction, str, dict[str, Any]], tuple[list[dict], str]]
+    anteprima: Callable[[list[dict], dict[str, Any]], list[dict]] = lambda vettore, _parametri: vettore
+    mostra_nel_menu: bool = True
+    # Tipi per cui la voce compare nel menu; vuoto = tutti quelli supportati.
+    tipi_menu: tuple[str, ...] = ()
+
+
+def _genera_espressione_mista_da_registro(
+    obiettivo: Fraction,
+    tipo_numero: str,
+    parametri: dict[str, Any],
+) -> tuple[list[dict], str]:
+    """Adattatore dell'algoritmo storico ``genera_livello_da_obiettivo``."""
+    vettore, scarti = genera_livello_da_obiettivo(
+        obiettivo=obiettivo,
+        tipo_numero=tipo_numero,
+        n_termini=int(parametri.get("n_termini", 4)),
+        n_prodotti=int(parametri.get("n_prodotti", 1)),
+        num_max=int(parametri.get("num_max", 10)),
+        max_den=int(parametri.get("max_den", 33)),
+        soglia_segno=int(parametri.get("soglia_segno", 30)),
+        tetto_num_prod=int(parametri.get("tetto_num_prod", 35)),
+        tetto_num_ult=int(parametri.get("tetto_num_ult", 75)),
+        applica_shuffle=bool(parametri.get("applica_shuffle", True)),
+    )
+    return vettore, f"Anteprima aggiornata (scarti: {scarti})"
+
+
+def _anteprima_espressione_mista(
+    vettore: list[dict], parametri: dict[str, Any]
+) -> list[dict]:
+    """Riproduce la resa storica: gruppo esterno solo se richiesto."""
+    if int(parametri.get("segno_gruppo", 1)) < 0:
+        # Il segno negativo viene applicato dal dialogo attorno al gruppo.
+        return vettore
+    if parametri.get("racchiudi_parentesi", True):
+        return [_nodo_gruppo_sicuro(vettore, segno=1)]
+    return vettore
+
+
+def _genera_somma_da_registro(
+    obiettivo: Fraction,
+    tipo_numero: str,
+    parametri: dict[str, Any],
+) -> tuple[list[dict], str]:
+    """Adattatore di ``metodi.generazione.genera_somma_da_obiettivo``."""
+    if not callable(_lib_genera_somma):
+        raise RuntimeError("Generatore «genera_somma_da_obiettivo» non disponibile.")
+    vettore = _lib_genera_somma(
+        obiettivo,
+        tipo_numero=tipo_numero,
+        n_termini=int(parametri.get("n_termini", 4)),
+        num_max=int(parametri.get("num_max", 10)),
+        max_den=int(parametri.get("max_den", 33)),
+    )
+    return vettore, "Anteprima aggiornata (somma)"
+
+
+def _genera_prodotto_da_registro(
+    obiettivo: Fraction,
+    tipo_numero: str,
+    parametri: dict[str, Any],
+) -> tuple[list[dict], str]:
+    """Adattatore di ``metodi.generazione.genera_prodotto_da_obiettivo``."""
+    if not callable(_lib_genera_prodotto):
+        raise RuntimeError("Generatore «genera_prodotto_da_obiettivo» non disponibile.")
+    vettore = _lib_genera_prodotto(
+        obiettivo,
+        tipo_numero=tipo_numero,
+        n_fattori=int(parametri.get("n_fattori", 2)),
+        num_max=int(parametri.get("num_max", 10)),
+        max_den=int(parametri.get("max_den", 33)),
+    )
+    return vettore, "Anteprima aggiornata (prodotto)"
+
+
+def _genera_divisione_da_registro(
+    obiettivo: Fraction,
+    tipo_numero: str,
+    parametri: dict[str, Any],
+) -> tuple[list[dict], str]:
+    """Adattatore dei generatori di divisione per interi e frazioni."""
+    if tipo_numero == "interi":
+        if not callable(_lib_genera_divisione_interi):
+            raise RuntimeError("Generatore «genera_divisione_interi» non disponibile.")
+        vettore = _lib_genera_divisione_interi(
+            obiettivo,
+            max_divisore=int(parametri.get("max_divisore", 9)),
+        )
+    elif tipo_numero == "frazioni":
+        if not callable(_lib_genera_divisione_frazioni):
+            raise RuntimeError("Generatore «genera_divisione_frazioni» non disponibile.")
+        vettore = _lib_genera_divisione_frazioni(
+            obiettivo,
+            max_num=int(parametri.get("max_num", 10)),
+            max_den=int(parametri.get("max_den", 33)),
+        )
+    else:
+        raise ValueError(f"Tipo di numero non gestito dalla divisione: {tipo_numero}")
+    return vettore, "Anteprima aggiornata (divisione)"
+
+
+def _genera_potenze_da_registro(
+    obiettivo: Fraction,
+    tipo_numero: str,
+    parametri: dict[str, Any],
+) -> tuple[list[dict], str]:
+    """Adattatore dei generatori di potenze con compensazione."""
+    if tipo_numero == "interi":
+        if not callable(_lib_genera_potenza_interi):
+            raise RuntimeError("Generatore «genera_potenza_interi» non disponibile.")
+        vettore = _lib_genera_potenza_interi(
+            obiettivo,
+            max_base=int(parametri.get("max_base", 9)),
+            max_esponente=int(parametri.get("max_esponente", 3)),
+            max_valore=int(parametri.get("max_valore", 99)),
+            max_compensazione=int(parametri.get("max_compensazione", 99)),
+        )
+    elif tipo_numero == "frazioni":
+        if not callable(_lib_genera_potenza_frazioni):
+            raise RuntimeError("Generatore «genera_potenza_frazioni» non disponibile.")
+        primi = None
+        if callable(_lib_primi_fattori) and obiettivo.denominator > 1:
+            primi = _lib_primi_fattori(obiettivo.denominator)
+        vettore = _lib_genera_potenza_frazioni(
+            obiettivo,
+            max_num=int(parametri.get("num_max", 9)),
+            max_den=int(parametri.get("max_den", 33)),
+            max_esponente=int(parametri.get("max_esponente", 3)),
+            max_valore=int(parametri.get("max_valore", 99)),
+            max_compensazione=int(parametri.get("max_compensazione", 99)),
+            primi_consentiti=primi,
+        )
+    else:
+        raise ValueError(f"Tipo di numero non gestito dalle potenze: {tipo_numero}")
+    return vettore, "Anteprima aggiornata (potenze)"
+
+
+ALGORITMI_GENERAZIONE: tuple[SpecificaAlgoritmo, ...] = (
+    SpecificaAlgoritmo(
+        id=ALGORITMO_PREDEFINITO,
+        nome="Somma e prodotti (legacy)",
+        tipi_numero=("interi", "frazioni"),
+        parametri=(
+            ParametroAlgoritmo("n_termini", "Termini:", "int", 2, 8, 4),
+            ParametroAlgoritmo("n_prodotti", "Moltiplicazioni:", "int", 0, 4, 1),
+            ParametroAlgoritmo("num_max", "Num max ([-n, +n]):", "int", 1, 25, 10),
+            ParametroAlgoritmo(
+                "max_den", "Max den:", "int", 4, 120, 33, tipi_visibili=("frazioni",)
+            ),
+            ParametroAlgoritmo("soglia_segno", "Soglia segno:", "int", 5, 300, 30),
+            ParametroAlgoritmo("tetto_num_prod", "Tetto num prodotti:", "int", 5, 300, 35),
+            ParametroAlgoritmo("tetto_num_ult", "Tetto num ultimo:", "int", 5, 600, 75),
+            ParametroAlgoritmo(
+                "applica_shuffle", "Shuffle finale per rompere alternanza segni", "bool",
+                predefinito=True,
+            ),
+            ParametroAlgoritmo(
+                "racchiudi_parentesi",
+                "Racchiudi tra parentesi nell'espressione generale",
+                "bool",
+                predefinito=True,
+            ),
+            ParametroAlgoritmo(
+                "parentesi_negative", "Parentesi con segno meno", "bool",
+                predefinito=False,
+            ),
+        ),
+        genera=_genera_espressione_mista_da_registro,
+        anteprima=_anteprima_espressione_mista,
+        tipi_menu=("interi",),
+    ),
+    SpecificaAlgoritmo(
+        id="somma",
+        nome="Somma",
+        tipi_numero=("frazioni",),
+        parametri=(
+            ParametroAlgoritmo("n_termini", "Termini:", "int", 2, 8, 4),
+            ParametroAlgoritmo("num_max", "Num max ([-n, +n]):", "int", 1, 25, 10),
+            ParametroAlgoritmo(
+                "max_den", "Max den:", "int", 4, 120, 33, tipi_visibili=("frazioni",)
+            ),
+            ParametroAlgoritmo(
+                "racchiudi_parentesi",
+                "Racchiudi tra parentesi nell'espressione generale",
+                "bool",
+                predefinito=True,
+            ),
+            ParametroAlgoritmo(
+                "parentesi_negative", "Parentesi con segno meno", "bool",
+                predefinito=False,
+            ),
+        ),
+        genera=_genera_somma_da_registro,
+    ),
+    SpecificaAlgoritmo(
+        id="prodotto",
+        nome="Moltiplicazione",
+        tipi_numero=("frazioni",),
+        parametri=(
+            ParametroAlgoritmo("n_fattori", "Fattori:", "int", 2, 4, 2),
+            ParametroAlgoritmo("num_max", "Num max ([-n, +n]):", "int", 1, 25, 10),
+            ParametroAlgoritmo(
+                "max_den", "Max den:", "int", 4, 120, 33, tipi_visibili=("frazioni",)
+            ),
+            ParametroAlgoritmo(
+                "parentesi_negative", "Parentesi con segno meno", "bool",
+                predefinito=False,
+            ),
+        ),
+        genera=_genera_prodotto_da_registro,
+    ),
+    SpecificaAlgoritmo(
+        id="divisione",
+        nome="Divisione",
+        tipi_numero=("interi", "frazioni"),
+        parametri=(
+            ParametroAlgoritmo(
+                "max_divisore", "Divisore max:", "int", 2, 30, 9, tipi_visibili=("interi",)
+            ),
+            ParametroAlgoritmo(
+                "max_num", "Numeratore max:", "int", 1, 25, 10, tipi_visibili=("frazioni",)
+            ),
+            ParametroAlgoritmo(
+                "max_den", "Max den:", "int", 4, 120, 33, tipi_visibili=("frazioni",)
+            ),
+            ParametroAlgoritmo(
+                "parentesi_negative", "Parentesi con segno meno", "bool",
+                predefinito=False,
+            ),
+        ),
+        genera=_genera_divisione_da_registro,
+    ),
+    SpecificaAlgoritmo(
+        id="potenze",
+        nome="Potenze",
+        tipi_numero=("interi", "frazioni"),
+        parametri=(
+            ParametroAlgoritmo(
+                "max_base", "Base max:", "int", 2, 30, 9, tipi_visibili=("interi",)
+            ),
+            ParametroAlgoritmo(
+                "num_max", "Numeratore max:", "int", 1, 25, 9, tipi_visibili=("frazioni",)
+            ),
+            ParametroAlgoritmo(
+                "max_den", "Max den:", "int", 4, 120, 33, tipi_visibili=("frazioni",)
+            ),
+            ParametroAlgoritmo("max_esponente", "Esponente max:", "int", 2, 6, 3),
+            ParametroAlgoritmo("max_valore", "Valore potenza max:", "int", 10, 999, 99),
+            ParametroAlgoritmo("max_compensazione", "Compensazione max:", "int", 10, 999, 99),
+        ),
+        genera=_genera_potenze_da_registro,
+    ),
+)
+
+
+def algoritmi_per_tipo(
+    tipo_numero: str,
+    *,
+    includi_legacy: bool = False,
+) -> list[SpecificaAlgoritmo]:
+    """Elenca gli algoritmi compatibili con il tipo di numero in uso.
+
+    Il menu contestuale mostra solo gli algoritmi correnti; quelli storici
+    restano richiamabili con ``includi_legacy=True`` per i nodi già configurati.
+    """
+    return [
+        algoritmo
+        for algoritmo in ALGORITMI_GENERAZIONE
+        if tipo_numero in algoritmo.tipi_numero
+        and (
+            includi_legacy
+            or (
+                algoritmo.mostra_nel_menu
+                and tipo_numero in (algoritmo.tipi_menu or algoritmo.tipi_numero)
+            )
+        )
+    ]
+
+
+def specifica_algoritmo(algoritmo_id: str) -> SpecificaAlgoritmo | None:
+    """Restituisce la specifica dell'algoritmo richiesto, se registrato."""
+    for algoritmo in ALGORITMI_GENERAZIONE:
+        if algoritmo.id == algoritmo_id:
+            return algoritmo
+    return None
+
+
+def genera_vettore_algoritmo(
+    algoritmo: str,
+    obiettivo: Fraction,
+    tipo_numero: str,
+    parametri: dict[str, Any] | None = None,
+) -> list[dict]:
+    """Genera un vettore con l'algoritmo scelto, filtrato per tipo di numero."""
+    specifica = specifica_algoritmo(algoritmo)
+    if specifica is None or tipo_numero not in specifica.tipi_numero:
+        # Algoritmo rimosso o non più disponibile per questo tipo (es. nodo
+        # salvato con la vecchia somma separata per gli interi).
+        specifica = specifica_algoritmo(ALGORITMO_PREDEFINITO)
+    if specifica is None:
+        raise ValueError(f"Nessun algoritmo disponibile per il tipo '{tipo_numero}'.")
+    vettore, _messaggio = specifica.genera(obiettivo, tipo_numero, dict(parametri or {}))
+    return vettore
+
+
+# ---------------------------------------------------------------------------
 # Modello ad albero con colore di selezione dedicato per ogni numero espanso
 # ---------------------------------------------------------------------------
 PALETTE_SELEZIONE: list[dict[str, Any]] = [
@@ -717,6 +1189,14 @@ class NodoTermine:
     fattori: list["NodoTermine"] = field(default_factory=list)
     genitore: "NodoTermine | None" = field(default=None, repr=False, compare=False)
     indice_fattore: int = -1
+    # Operandi di una divisione (0 = dividendo, 1 = divisore). Come per i
+    # fattori servono alla lavagna per rendere cliccabili i singoli numeri;
+    # il modello matematico resta ``nodo_base``.
+    operandi: list["NodoTermine"] = field(default_factory=list)
+    indice_operando: int = -1
+    # In modalità bloccata la pillola resta visibile (rossa) ma il termine
+    # viene escluso dal vettore che descrive l'equazione.
+    eliminato: bool = False
 
     @property
     def livello(self) -> int:
@@ -729,21 +1209,41 @@ class NodoTermine:
 
     @property
     def figli(self) -> list["NodoTermine"]:
-        """Figli gerarchici del nodo: sotto-righe espanse e operandi prodotto.
+        """Figli gerarchici del nodo: sotto-righe espanse, fattori e operandi.
 
         È una vista derivata di sola lettura: non introduce un nuovo stato nel
         modello, ma espone in modo dinamico la struttura gerarchica usata per
         l'aggiornamento di ``profondita`` e ``genitore``.
         """
-        return [*self.espansione, *self.fattori]
+        return [*self.espansione, *self.fattori, *self.operandi]
 
     def as_nodo_composto(self) -> dict:
-        if not self.espansione:
-            return self.nodo_base
-        figli_nodi = [figlio.as_nodo_composto() for figlio in self.espansione]
-        if len(figli_nodi) == 1 and not self.racchiudi_parentesi:
-            return figli_nodi[0]
-        return _nodo_gruppo_sicuro(figli_nodi, segno=1)
+        if self.espansione:
+            figli_nodi = [figlio.as_nodo_composto() for figlio in self.espansione]
+            segno = int((self.parametri or {}).get("segno_gruppo", 1))
+            if len(figli_nodi) == 1 and not self.racchiudi_parentesi and segno > 0:
+                return figli_nodi[0]
+            return _nodo_gruppo_sicuro(figli_nodi, segno=segno)
+        if self.operandi:
+            base = self.nodo_base if isinstance(self.nodo_base, dict) else {}
+            if base.get("tipo") == "gruppo":
+                return {
+                    "tipo": "gruppo",
+                    "segno": int(base.get("segno", 1)),
+                    "elementi": [
+                        operando.as_nodo_composto() for operando in self.operandi
+                    ],
+                }
+            return {
+                "tipo": "divisione",
+                "dividendo": self.operandi[0].as_nodo_composto(),
+                "divisore": (
+                    self.operandi[1].as_nodo_composto()
+                    if len(self.operandi) > 1
+                    else _nodo_da_fraction(Fraction(1))
+                ),
+            }
+        return self.nodo_base
 
     def svuota_sottoalberi(self) -> None:
         """Rimuove ricorsivamente le sotto-righe espanse (PROFONDITÀ AST)."""
@@ -782,14 +1282,49 @@ class NodoTermine:
                 figlio.indice_fattore = idx
         return self.fattori
 
-    def sincronizza_antenati(self) -> None:
-        """Riallinea i prodotti contenitori dopo una modifica al sottoalbero.
+    def assicura_operandi(self) -> list["NodoTermine"]:
+        """Crea/riusa i nodi cliccabili degli operandi di una divisione.
 
-        La lavagna può espandere un singolo fattore (es. -3 -> -1 + -2).
-        L'espressione completa usa ancora il dizionario ``nodo_base``: qui il
-        fattore viene sostituito con il relativo gruppo, senza alterare il
-        valore totale del prodotto. La risalita copre anche i termini interni
-        a un gruppo, così un'espansione annidata resta equivalente.
+        L'indice 0 è il dividendo, l'indice 1 il divisore. Ogni operando è un
+        normale ``NodoTermine`` espandibile, così anche il divisore può essere
+        configurato con un algoritmo.
+        """
+        base = self.nodo_base if isinstance(self.nodo_base, dict) else {}
+        tipo = base.get("tipo")
+        if tipo == "divisione":
+            operandi_base = [base.get("dividendo", {}), base.get("divisore", {})]
+        elif tipo == "gruppo":
+            operandi_base = list(base.get("elementi", []))
+        else:
+            return []
+        if len(self.operandi) != len(operandi_base):
+            self.operandi = []
+            for idx, el in enumerate(operandi_base):
+                self.operandi.append(
+                    NodoTermine(
+                        profondita=self.profondita,
+                        valore=Fraction(_valore_da_nodo_o_fraction(el)),
+                        nodo_base=el,
+                        parametri=dict(self.parametri or {}),
+                        racchiudi_parentesi=True,
+                        indice_colore=-1,
+                        genitore=self,
+                        indice_operando=idx,
+                    )
+                )
+        else:
+            for idx, figlio in enumerate(self.operandi):
+                figlio.genitore = self
+                figlio.indice_operando = idx
+        return self.operandi
+
+    def sincronizza_antenati(self) -> None:
+        """Riallinea i contenitori dopo una modifica al sottoalbero.
+
+        La lavagna può espandere un singolo fattore di un prodotto o un singolo
+        operando di una divisione. Il genitore viene ricomposto con il gruppo
+        espanso: per il divisore il raggruppamento è obbligatorio, altrimenti
+        ``a ÷ (b ÷ c)`` diventerebbe ``a ÷ b ÷ c``.
         """
         corrente: NodoTermine | None = self
         while corrente is not None:
@@ -803,9 +1338,35 @@ class NodoTermine:
                     if 0 <= corrente.indice_fattore < len(fattori):
                         fattori[corrente.indice_fattore] = corrente.as_nodo_composto()
                         genitore.nodo_base = {**base, "fattori": fattori}
+            elif corrente.indice_operando >= 0:
+                base = genitore.nodo_base
+                if isinstance(base, dict) and base.get("tipo") == "divisione":
+                    chiave = (
+                        "dividendo" if corrente.indice_operando == 0 else "divisore"
+                    )
+                    composto = corrente.as_nodo_composto()
+                    atomico = composto.get("tipo") in (
+                        "numero", "frac", "monomio", "gruppo"
+                    )
+                    if not atomico:
+                        composto = _nodo_gruppo_sicuro([composto], segno=1)
+                    genitore.nodo_base = {**base, chiave: composto}
+                elif isinstance(base, dict) and base.get("tipo") == "gruppo":
+                    elementi = list(base.get("elementi", []))
+                    if 0 <= corrente.indice_operando < len(elementi):
+                        elementi[corrente.indice_operando] = (
+                            corrente.as_nodo_composto()
+                        )
+                        genitore.nodo_base = {**base, "elementi": elementi}
             corrente = genitore
 
     def rigenera_ricorsivo(self, tipo_numero: str) -> None:
+        # Prima i figli strutturali (operandi e fattori), poi l'eventuale
+        # espansione del nodo corrente: così il pulsante ↻ di una divisione
+        # rigenera anche i numeri configurati dentro dividendo e divisore.
+        for figlio in (*self.operandi, *self.fattori):
+            if figlio.espansione or figlio.fattori or figlio.operandi:
+                figlio.rigenera_ricorsivo(tipo_numero)
         if not self.espansione:
             return
         p = self.parametri or {
@@ -819,17 +1380,11 @@ class NodoTermine:
             "applica_shuffle": True,
             "racchiudi_parentesi": self.racchiudi_parentesi,
         }
-        nuovi_vettori, _ = genera_livello_da_obiettivo(
-            obiettivo=self.valore,
-            tipo_numero=tipo_numero,
-            n_termini=int(p.get("n_termini", 4)),
-            n_prodotti=int(p.get("n_prodotti", 1)),
-            num_max=int(p.get("num_max", 10)),
-            max_den=int(p.get("max_den", 33)),
-            soglia_segno=int(p.get("soglia_segno", 30)),
-            tetto_num_prod=int(p.get("tetto_num_prod", 35)),
-            tetto_num_ult=int(p.get("tetto_num_ult", 75)),
-            applica_shuffle=bool(p.get("applica_shuffle", True)),
+        nuovi_vettori = genera_vettore_algoritmo(
+            str(p.get("algoritmo", ALGORITMO_PREDEFINITO)),
+            self.valore,
+            tipo_numero,
+            p,
         )
 
         vecchie_espansioni = [f.espansione for f in self.espansione]
@@ -857,20 +1412,54 @@ class NodoTermine:
         self.espansione = nuova_lista
 
 
-def _componi_nodo_completo(nodo: NodoTermine) -> dict:
-    """Ricompone un nodo rispettando espansione, fattori e nodo base.
+def _valore_nodo_sicuro(elemento: dict) -> Fraction:
+    """Valore numerico del nodo, con fallback per i nodi letterali.
 
-    La precedenza è: sotto-riga espansa, poi operandi del prodotto, infine il
-    dizionario originario. In questo modo un fattore espanso in una somma
-    compare nel prodotto ricostruito come gruppo tra parentesi.
+    La lavagna algebrica usa ``nodo_base`` per la resa: il campo ``valore``
+    resta numerico e non deve mai far fallire il disegno di un monomio o di una
+    divisione letterale.
     """
-    espansione = list(nodo.espansione or [])
+    try:
+        return Fraction(_valore_da_nodo_o_fraction(elemento))
+    except Exception:
+        return Fraction(0)
+
+
+def _componi_nodo_completo(nodo: NodoTermine) -> dict:
+    """Ricompone un nodo rispettando espansione, operandi, fattori e nodo base.
+
+    La precedenza è: sotto-riga espansa, operandi di divisione, fattori di
+    prodotto, infine il dizionario originario. Il segno del gruppo espanso è
+    conservato in ``parametri["segno_gruppo"]``.
+    """
+    espansione = [figlio for figlio in (nodo.espansione or []) if not figlio.eliminato]
     if espansione:
         figli = [_componi_nodo_completo(figlio) for figlio in espansione]
-        if len(figli) == 1 and not nodo.racchiudi_parentesi:
+        segno = int((nodo.parametri or {}).get("segno_gruppo", 1))
+        if len(figli) == 1 and not nodo.racchiudi_parentesi and segno > 0:
             return figli[0]
-        return _nodo_gruppo_sicuro(figli, segno=1)
-    fattori = list(nodo.fattori or [])
+        return _nodo_gruppo_sicuro(figli, segno=segno)
+    operandi = [operando for operando in (nodo.operandi or []) if not operando.eliminato]
+    if operandi:
+        base = nodo.nodo_base if isinstance(nodo.nodo_base, dict) else {}
+        if base.get("tipo") == "gruppo":
+            return {
+                "tipo": "gruppo",
+                "segno": int(base.get("segno", 1)),
+                "elementi": [
+                    _componi_nodo_completo(operando) for operando in operandi
+                ],
+            }
+        return {
+            "tipo": "divisione",
+            "dividendo": _componi_nodo_completo(operandi[0]),
+            "divisore": (
+                _componi_nodo_completo(operandi[1])
+                if len(operandi) > 1
+                else _nodo_da_fraction(Fraction(1))
+            ),
+        }
+    fattori = [fattore for fattore in (nodo.fattori or []) if not fattore.eliminato]
     if fattori:
         return {
             "tipo": "prodotto",
@@ -883,7 +1472,13 @@ def ricostruisci_espressione_completa(radice: NodoTermine | None) -> list[dict]:
     if radice is None:
         return []
     if radice.espansione:
-        return [_componi_nodo_completo(figlio) for figlio in radice.espansione]
+        return [
+            _componi_nodo_completo(figlio)
+            for figlio in radice.espansione
+            if not figlio.eliminato
+        ]
+    if radice.eliminato:
+        return []
     return [_componi_nodo_completo(radice)]
 
 
@@ -892,9 +1487,14 @@ def _parametri_serializzabili_nodo(
     *,
     max_den_predefinito: int = 33,
 ) -> dict[str, Any]:
-    """Estrae i parametri numerici puri associati a un ``NodoTermine``."""
+    """Estrae i parametri associati a un ``NodoTermine`` per il salvataggio.
+
+    I parametri storici restano sempre presenti; i metadati dell'algoritmo
+    scelto vengono aggiunti solo quando non è quello predefinito, così le
+    librerie già esistenti continuano a serializzarsi esattamente come prima.
+    """
     p = dict(nodo.parametri or {})
-    return {
+    parametri: dict[str, Any] = {
         "num_max": int(p.get("num_max", 10)),
         "max_den": int(p.get("max_den", max_den_predefinito)),
         "soglia_segno": int(p.get("soglia_segno", 30)),
@@ -902,6 +1502,21 @@ def _parametri_serializzabili_nodo(
         "tetto_num_ult": int(p.get("tetto_num_ult", 75)),
         "applica_shuffle": bool(p.get("applica_shuffle", True)),
     }
+    algoritmo = str(p.get("algoritmo", ALGORITMO_PREDEFINITO))
+    if algoritmo != ALGORITMO_PREDEFINITO:
+        parametri["algoritmo"] = algoritmo
+        parametri["max_divisore"] = int(p.get("max_divisore", 9))
+    if int(p.get("segno_gruppo", 1)) < 0:
+        parametri["segno_gruppo"] = -1
+    return parametri
+
+
+def _termine_serializzato(parametri: dict[str, Any]) -> dict[str, Any]:
+    """Serializza una foglia conservando i parametri solo se non predefiniti."""
+    termine: dict[str, Any] = {"tipo": "termine"}
+    if str(parametri.get("algoritmo", ALGORITMO_PREDEFINITO)) != ALGORITMO_PREDEFINITO:
+        termine["parametri"] = dict(parametri)
+    return termine
 
 
 def _serializza_dict_ast(
@@ -937,7 +1552,40 @@ def _serializza_dict_ast(
             "parametri": dict(parametri_default),
             "figli": elementi,
         }
-    return {"tipo": "termine"}
+    if tipo == "divisione":
+        return {
+            "tipo": "divisione",
+            "dividendo": _serializza_dict_ast(
+                elemento.get("dividendo") or {"tipo": "termine"},
+                parametri_default=parametri_default,
+            ),
+            "divisore": _serializza_dict_ast(
+                elemento.get("divisore") or {"tipo": "termine"},
+                parametri_default=parametri_default,
+            ),
+            "parametri": dict(parametri_default),
+        }
+    if tipo == "potenza":
+        return {
+            "tipo": "potenza",
+            "base": _serializza_dict_ast(
+                elemento.get("base") or {"tipo": "termine"},
+                parametri_default=parametri_default,
+            ),
+            "esponente": int(elemento.get("esponente", 1)),
+            "parametri": dict(parametri_default),
+        }
+    if tipo == "segnato":
+        return {
+            "tipo": "segnato",
+            "segno": -1 if int(elemento.get("segno", 1)) < 0 else 1,
+            "elemento": _serializza_dict_ast(
+                elemento.get("elemento") or {"tipo": "termine"},
+                parametri_default=parametri_default,
+            ),
+            "parametri": dict(parametri_default),
+        }
+    return _termine_serializzato(parametri_default)
 
 
 def _serializza_nodo_ricorsivo(
@@ -957,6 +1605,7 @@ def _serializza_nodo_ricorsivo(
         return {
             "tipo": "gruppo",
             "racchiudi_parentesi": bool(nodo.racchiudi_parentesi),
+            "segno": -1 if int(parametri.get("segno_gruppo", 1)) < 0 else 1,
             "n_termini": len(figli),
             "n_prodotti": sum(1 for f in figli if f.get("tipo") == "prodotto"),
             "parametri": parametri,
@@ -985,7 +1634,54 @@ def _serializza_nodo_ricorsivo(
     if base.get("tipo") == "gruppo":
         return _serializza_dict_ast(base, parametri_default=parametri)
 
-    return {"tipo": "termine"}
+    if base.get("tipo") == "divisione":
+        operandi = list(nodo.operandi or [])
+        if len(operandi) >= 2:
+            dividendo = _serializza_nodo_ricorsivo(
+                operandi[0], max_den_predefinito=max_den_locale
+            )
+            divisore = _serializza_nodo_ricorsivo(
+                operandi[1], max_den_predefinito=max_den_locale
+            )
+        else:
+            dividendo = _serializza_dict_ast(
+                base.get("dividendo") or {"tipo": "termine"},
+                parametri_default=parametri,
+            )
+            divisore = _serializza_dict_ast(
+                base.get("divisore") or {"tipo": "termine"},
+                parametri_default=parametri,
+            )
+        return {
+            "tipo": "divisione",
+            "dividendo": dividendo,
+            "divisore": divisore,
+            "parametri": parametri,
+        }
+
+    if base.get("tipo") == "potenza":
+        return {
+            "tipo": "potenza",
+            "base": _serializza_dict_ast(
+                base.get("base") or {"tipo": "termine"},
+                parametri_default=parametri,
+            ),
+            "esponente": int(base.get("esponente", 1)),
+            "parametri": parametri,
+        }
+
+    if base.get("tipo") == "segnato":
+        return {
+            "tipo": "segnato",
+            "segno": -1 if int(base.get("segno", 1)) < 0 else 1,
+            "elemento": _serializza_dict_ast(
+                base.get("elemento") or {"tipo": "termine"},
+                parametri_default=parametri,
+            ),
+            "parametri": parametri,
+        }
+
+    return _termine_serializzato(parametri)
 
 
 def serializza_struttura_ast(
@@ -1002,7 +1698,7 @@ def serializza_struttura_ast(
     if radice is None:
         return None
     base = radice.nodo_base if isinstance(radice.nodo_base, dict) else {}
-    if not radice.espansione and not radice.fattori and base.get("tipo") not in ("prodotto", "gruppo"):
+    if not radice.espansione and not radice.fattori and not radice.operandi and base.get("tipo") not in ("prodotto", "gruppo", "divisione", "potenza", "segnato"):
         return None
     return _serializza_nodo_ricorsivo(radice, max_den_predefinito=max_den_predefinito)
 
@@ -1041,6 +1737,15 @@ class EsercizioRandomVlib:
 # Dialogo opzioni/parametri del termine cliccato
 # ---------------------------------------------------------------------------
 class DialogoOpzioniTermine(QDialog):
+    """Finestra contestuale del numero/nodo cliccato.
+
+    In alto il selettore mostra esclusivamente gli algoritmi compatibili con
+    il tipo di numero in uso (``algoritmi_per_tipo``). Ogni algoritmo ha la
+    propria pagina di parametri, costruita automaticamente dalle
+    ``ParametroAlgoritmo`` della specifica: per aggiungere un algoritmo non
+    serve modificare questa classe.
+    """
+
     def __init__(
         self,
         *,
@@ -1050,68 +1755,80 @@ class DialogoOpzioniTermine(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"Opzioni per {valore_bersaglio} ({tipo_numero})")
-        self.resize(470, 385)
 
         self.valore_bersaglio = valore_bersaglio
         self.tipo_numero = tipo_numero
         self.vettore_anteprima: list[dict] = []
         self.ultimo_scarti: int = 0
 
-        cfg = parametri_iniziali or {}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(5)
 
-        form = QFormLayout()
-        form.setVerticalSpacing(3)
+        self.setWindowTitle(f"Opzioni per {valore_bersaglio} ({tipo_numero})")
+        self.resize(470, 430)
 
-        self.spin_termini = QSpinBox()
-        self.spin_termini.setRange(2, 8)
-        self.spin_termini.setValue(int(cfg.get("n_termini", 4)))
+        self.algoritmi = algoritmi_per_tipo(tipo_numero)
+        if not self.algoritmi:
+            raise ValueError(f"Nessun algoritmo disponibile per il tipo '{tipo_numero}'.")
 
-        self.spin_prodotti = QSpinBox()
-        self.spin_prodotti.setRange(0, 4)
-        self.spin_prodotti.setValue(int(cfg.get("n_prodotti", 1)))
+        cfg = parametri_iniziali or {}
+        algoritmo_iniziale = str(cfg.get("algoritmo", self.algoritmi[0].id))
+        specifica_iniziale = specifica_algoritmo(algoritmo_iniziale)
+        if (
+            specifica_iniziale is not None
+            and tipo_numero in specifica_iniziale.tipi_numero
+            and specifica_iniziale not in self.algoritmi
+        ):
+            # Nodo configurato con un algoritmo storico: resta selezionabile
+            # nella sua finestra senza riapparire nel menu degli algoritmi nuovi.
+            self.algoritmi = [specifica_iniziale, *self.algoritmi]
 
-        self.spin_num_max = QSpinBox()
-        self.spin_num_max.setRange(1, 25)
-        self.spin_num_max.setValue(int(cfg.get("num_max", 10)))
+        riga_algoritmo = QFormLayout()
+        riga_algoritmo.setVerticalSpacing(3)
+        self.combo_algoritmo = QComboBox()
+        for algoritmo in self.algoritmi:
+            self.combo_algoritmo.addItem(algoritmo.nome, algoritmo.id)
+        indice = self.combo_algoritmo.findData(algoritmo_iniziale)
+        self.combo_algoritmo.setCurrentIndex(indice if indice >= 0 else 0)
+        riga_algoritmo.addRow("Algoritmo:", self.combo_algoritmo)
+        layout.addLayout(riga_algoritmo)
 
-        self.spin_max_den = QSpinBox()
-        self.spin_max_den.setRange(4, 120)
-        self.spin_max_den.setValue(int(cfg.get("max_den", 33)))
-
-        self.spin_soglia_segno = QSpinBox()
-        self.spin_soglia_segno.setRange(5, 300)
-        self.spin_soglia_segno.setValue(int(cfg.get("soglia_segno", 30)))
-
-        self.spin_tetto_prod = QSpinBox()
-        self.spin_tetto_prod.setRange(5, 300)
-        self.spin_tetto_prod.setValue(int(cfg.get("tetto_num_prod", 35)))
-
-        self.spin_tetto_ult = QSpinBox()
-        self.spin_tetto_ult.setRange(5, 600)
-        self.spin_tetto_ult.setValue(int(cfg.get("tetto_num_ult", 75)))
-
-        self.chk_parentesi = QCheckBox("Racchiudi tra parentesi nell'espressione generale")
-        self.chk_parentesi.setChecked(bool(cfg.get("racchiudi_parentesi", True)))
-
-        self.chk_shuffle = QCheckBox("Shuffle finale per rompere alternanza segni")
-        self.chk_shuffle.setChecked(bool(cfg.get("applica_shuffle", True)))
-
-        form.addRow("Termini:", self.spin_termini)
-        form.addRow("Moltiplicazioni:", self.spin_prodotti)
-        form.addRow("Num max ([-n, +n]):", self.spin_num_max)
-        if tipo_numero == "frazioni":
-            form.addRow("Max den:", self.spin_max_den)
-        form.addRow("Soglia segno:", self.spin_soglia_segno)
-        form.addRow("Tetto num prodotti:", self.spin_tetto_prod)
-        form.addRow("Tetto num ultimo:", self.spin_tetto_ult)
-        form.addRow("", self.chk_parentesi)
-        form.addRow("", self.chk_shuffle)
-
-        layout.addLayout(form)
+        # Una pagina di parametri per algoritmo: i controlli sono creati dai
+        # metadati, quindi ogni nuova specifica ottiene la propria pagina.
+        self.stack_parametri = QStackedWidget()
+        self._pagine_parametri: dict[str, QWidget] = {}
+        self._controlli_parametri: dict[str, dict[str, QWidget]] = {}
+        for algoritmo in self.algoritmi:
+            pagina = QWidget()
+            form = QFormLayout(pagina)
+            form.setContentsMargins(0, 0, 0, 0)
+            form.setVerticalSpacing(3)
+            controlli: dict[str, QWidget] = {}
+            for parametro in algoritmo.parametri:
+                if parametro.tipo == "bool":
+                    casella = QCheckBox(parametro.etichetta)
+                    casella.setChecked(
+                        bool(cfg.get(parametro.chiave, parametro.predefinito))
+                    )
+                    casella.stateChanged.connect(self._aggiorna_anteprima)
+                    if parametro.visibile_per(tipo_numero):
+                        form.addRow("", casella)
+                    controlli[parametro.chiave] = casella
+                else:
+                    spin = QSpinBox()
+                    spin.setRange(parametro.minimo, parametro.massimo)
+                    spin.setValue(
+                        int(cfg.get(parametro.chiave, parametro.predefinito))
+                    )
+                    spin.valueChanged.connect(self._aggiorna_anteprima)
+                    if parametro.visibile_per(tipo_numero):
+                        form.addRow(parametro.etichetta, spin)
+                    controlli[parametro.chiave] = spin
+            self._pagine_parametri[algoritmo.id] = pagina
+            self._controlli_parametri[algoritmo.id] = controlli
+            self.stack_parametri.addWidget(pagina)
+        layout.addWidget(self.stack_parametri)
 
         self.lbl_info = QLabel("")
         layout.addWidget(self.lbl_info)
@@ -1124,56 +1841,106 @@ class DialogoOpzioniTermine(QDialog):
         pulsanti.rejected.connect(self.reject)
         layout.addWidget(pulsanti)
 
-        for w in (
-            self.spin_termini,
-            self.spin_prodotti,
-            self.spin_num_max,
-            self.spin_max_den,
-            self.spin_soglia_segno,
-            self.spin_tetto_prod,
-            self.spin_tetto_ult,
-        ):
-            w.valueChanged.connect(self._aggiorna_anteprima)
-        self.chk_shuffle.stateChanged.connect(self._aggiorna_anteprima)
-        self.chk_parentesi.stateChanged.connect(self._aggiorna_anteprima)
+        self.combo_algoritmo.currentIndexChanged.connect(self._cambia_algoritmo)
+        self._cambia_algoritmo()
 
+    def _algoritmo_corrente(self) -> SpecificaAlgoritmo:
+        specifica = specifica_algoritmo(str(self.combo_algoritmo.currentData()))
+        if specifica is None:
+            raise ValueError("Algoritmo selezionato non riconosciuto.")
+        return specifica
+
+    def _cambia_algoritmo(self, *_args: Any) -> None:
+        specifica = self._algoritmo_corrente()
+        pagina = self._pagine_parametri.get(specifica.id)
+        if pagina is not None:
+            self.stack_parametri.setCurrentWidget(pagina)
         self._aggiorna_anteprima()
 
     def parametri_correnti(self) -> dict[str, Any]:
-        return {
-            "n_termini": self.spin_termini.value(),
-            "n_prodotti": self.spin_prodotti.value(),
-            "num_max": self.spin_num_max.value(),
-            "max_den": self.spin_max_den.value(),
-            "soglia_segno": self.spin_soglia_segno.value(),
-            "tetto_num_prod": self.spin_tetto_prod.value(),
-            "tetto_num_ult": self.spin_tetto_ult.value(),
-            "applica_shuffle": self.chk_shuffle.isChecked(),
-            "racchiudi_parentesi": self.chk_parentesi.isChecked(),
-        }
+        """Restituisce l'algoritmo scelto e i soli parametri della sua pagina."""
+        specifica = self._algoritmo_corrente()
+        parametri: dict[str, Any] = {"algoritmo": specifica.id}
+        for chiave, controllo in self._controlli_parametri.get(specifica.id, {}).items():
+            if isinstance(controllo, QCheckBox):
+                parametri[chiave] = controllo.isChecked()
+            elif isinstance(controllo, QSpinBox):
+                parametri[chiave] = controllo.value()
+        if "parentesi_negative" in parametri:
+            parametri["segno_gruppo"] = -1 if parametri["parentesi_negative"] else 1
+        return parametri
+
+    # ------------------------------------------------------------------
+    # Alias di compatibilità con la versione storica del dialogo.
+    # Restano disponibili anche quando l'algoritmo selezionato è un altro:
+    # i controlli dell'algoritmo predefinito vivono nella loro pagina.
+    # ------------------------------------------------------------------
+    def _controllo_predefinito(self, chiave: str) -> Any:
+        return self._controlli_parametri.get(ALGORITMO_PREDEFINITO, {}).get(chiave)
+
+    @property
+    def spin_termini(self) -> Any:
+        return self._controllo_predefinito("n_termini")
+
+    @property
+    def spin_prodotti(self) -> Any:
+        return self._controllo_predefinito("n_prodotti")
+
+    @property
+    def spin_num_max(self) -> Any:
+        return self._controllo_predefinito("num_max")
+
+    @property
+    def spin_max_den(self) -> Any:
+        return self._controllo_predefinito("max_den")
+
+    @property
+    def spin_soglia_segno(self) -> Any:
+        return self._controllo_predefinito("soglia_segno")
+
+    @property
+    def spin_tetto_prod(self) -> Any:
+        return self._controllo_predefinito("tetto_num_prod")
+
+    @property
+    def spin_tetto_ult(self) -> Any:
+        return self._controllo_predefinito("tetto_num_ult")
+
+    @property
+    def chk_parentesi(self) -> Any:
+        return self._controllo_predefinito("racchiudi_parentesi")
+
+    @property
+    def chk_shuffle(self) -> Any:
+        return self._controllo_predefinito("applica_shuffle")
 
     def _aggiorna_anteprima(self) -> None:
-        p = self.parametri_correnti()
+        if not hasattr(self, "vista_anteprima"):
+            return
+        specifica = self._algoritmo_corrente()
         try:
-            vettore, scarti = genera_livello_da_obiettivo(
-                obiettivo=self.valore_bersaglio,
-                tipo_numero=self.tipo_numero,
-                n_termini=p["n_termini"],
-                n_prodotti=p["n_prodotti"],
-                num_max=p["num_max"],
-                max_den=p["max_den"],
-                soglia_segno=p["soglia_segno"],
-                tetto_num_prod=p["tetto_num_prod"],
-                tetto_num_ult=p["tetto_num_ult"],
-                applica_shuffle=p["applica_shuffle"],
+            parametri = self.parametri_correnti()
+            obiettivo = self.valore_bersaglio
+            if int(parametri.get("segno_gruppo", 1)) < 0:
+                # Il gruppo esterno avrà segno meno: il contenuto deve valere
+                # -obiettivo perché il totale resti invariato.
+                obiettivo = -obiettivo
+            vettore, messaggio = specifica.genera(
+                obiettivo,
+                self.tipo_numero,
+                parametri,
             )
             self.vettore_anteprima = vettore
-            self.ultimo_scarti = scarti
-            nodo_preview = _nodo_gruppo_sicuro(vettore, segno=1) if p["racchiudi_parentesi"] else vettore
-            mml = _mostra_espressione_sicura([nodo_preview] if isinstance(nodo_preview, dict) else nodo_preview)
-            self.lbl_info.setText(f"Anteprima aggiornata (scarti: {scarti})")
-            self.vista_anteprima.imposta_contenuto(mml)
+            self.ultimo_scarti = 0
+            self.lbl_info.setText(messaggio)
+            vista = specifica.anteprima(vettore, parametri)
+            if int(parametri.get("segno_gruppo", 1)) < 0:
+                vista = [_nodo_gruppo_sicuro(vista, segno=-1)]
+            self.vista_anteprima.imposta_contenuto(
+                _mostra_espressione_sicura(vista)
+            )
         except Exception as exc:
+            self.vettore_anteprima = []
             self.lbl_info.setText(f"Avviso: {exc}")
             self.vista_anteprima.imposta_contenuto(f"<p style='color:#a00;'>{exc}</p>")
 
@@ -1181,6 +1948,22 @@ class DialogoOpzioniTermine(QDialog):
 # ---------------------------------------------------------------------------
 # Pillola arrotondata SENZA bordo e CON colore diverso dallo sfondo, testo dentro
 # ---------------------------------------------------------------------------
+@dataclass
+class _TokenRiga:
+    """Token di una riga della lavagna: tipo, testo e nodo associato.
+
+    ``parti`` descrive la resa compatta della pillola:
+    ``("t", testo)`` normale, ``("e", testo)`` apice, ``("f", "num/den")``
+    frazione verticale.
+    """
+
+    tipo: str
+    testo: str = ""
+    nodo: "NodoTermine | None" = None
+    parti: list[tuple[str, str]] = field(default_factory=list)
+    colore_selezione: "QColor | None" = None
+
+
 class _PillolaNumeroItem(QGraphicsPathItem):
     def __init__(
         self,
@@ -1192,6 +1975,9 @@ class _PillolaNumeroItem(QGraphicsPathItem):
         colore_testo: QColor,
         nodo: NodoTermine,
         on_clic: Any,
+        *,
+        parti: list[tuple[str, str]] | None = None,
+        colore_selezione: QColor | None = None,
     ) -> None:
         super().__init__()
         self.rect = rect
@@ -1202,6 +1988,8 @@ class _PillolaNumeroItem(QGraphicsPathItem):
         self.colore_testo = colore_testo
         self.nodo = nodo
         self.on_clic = on_clic
+        self.parti = list(parti or [("t", testo)])
+        self.colore_selezione = colore_selezione
         self._hover = False
 
         raggio = min(rect.height() / 2.0, 9.0)
@@ -1214,15 +2002,105 @@ class _PillolaNumeroItem(QGraphicsPathItem):
         self.setAcceptHoverEvents(True)
         self.setCursor(Qt.PointingHandCursor)
 
+    def _font_apice(self) -> QFont:
+        font = QFont(self.font)
+        font.setPointSizeF(max(6.0, self.font.pointSizeF() - 2.0))
+        return font
+
+    def _font_frazione(self) -> QFont:
+        font = QFont(self.font)
+        font.setPointSizeF(max(6.0, self.font.pointSizeF() - 2.5))
+        return font
+
+    def _pezzi(self) -> list[tuple[str, str, float]]:
+        """Segmenti con la larghezza calcolata."""
+        fm = QFontMetrics(self.font)
+        fm_apice = QFontMetrics(self._font_apice())
+        fm_frazione = QFontMetrics(self._font_frazione())
+        pezzi: list[tuple[str, str, float]] = []
+        for tipo, testo in self.parti:
+            if tipo == "f" and "/" in testo:
+                numeratore, denominatore = testo.split("/", 1)
+                larghezza = max(
+                    float(fm_frazione.horizontalAdvance(numeratore)),
+                    float(fm_frazione.horizontalAdvance(denominatore)),
+                ) + 6.0
+            elif tipo == "e":
+                larghezza = float(fm_apice.horizontalAdvance(testo)) + 1.0
+            else:
+                larghezza = float(fm.horizontalAdvance(testo))
+            pezzi.append((tipo, testo, larghezza))
+        return pezzi
+
+    def _larghezza_parti(self) -> float:
+        pezzi = self._pezzi()
+        return sum(w for _t, _x, w in pezzi) + max(0, len(pezzi) - 1) * 1.0
+
     def paint(self, painter: QPainter, option: Any, widget: QWidget | None = None) -> None:
         painter.setRenderHint(QPainter.Antialiasing, True)
+        riquadro = self.rect
+        if self.colore_selezione is not None:
+            # Secondo riquadro di selezione attorno alla pillola.
+            esterno = QPainterPath()
+            raggio_est = min(self.rect.height() / 2.0, 10.0)
+            esterno.addRoundedRect(self.rect, raggio_est, raggio_est)
+            painter.setPen(QPen(self.colore_selezione, 2.0))
+            painter.setBrush(QBrush(self.colore_selezione.lighter(185)))
+            painter.drawPath(esterno)
+            riquadro = self.rect.adjusted(3.0, 3.0, -3.0, -3.0)
+
+        percorso = QPainterPath()
+        raggio = min(riquadro.height() / 2.0, 8.0)
+        percorso.addRoundedRect(riquadro, raggio, raggio)
         painter.setPen(QPen(Qt.NoPen))
-        painter.setBrush(QBrush(self.colore_hover if self._hover else self.colore_sfondo))
-        painter.drawPath(self.path())
+        painter.setBrush(
+            QBrush(self.colore_hover if self._hover else self.colore_sfondo)
+        )
+        painter.drawPath(percorso)
+
+        fm = QFontMetrics(self.font)
+        pezzi = self._pezzi()
+        larghezza = sum(w for _t, _x, w in pezzi) + max(0, len(pezzi) - 1) * 1.0
+        x = riquadro.center().x() - larghezza / 2.0
+        base_y = riquadro.center().y() + (fm.ascent() - fm.descent()) / 2.0
 
         painter.setPen(QPen(self.colore_testo))
-        painter.setFont(self.font)
-        painter.drawText(self.rect, Qt.AlignCenter, self.testo)
+        for tipo, testo, larghezza_pezzo in pezzi:
+            if tipo == "e":
+                painter.setFont(self._font_apice())
+                painter.drawText(
+                    QPointF(x, base_y - fm.ascent() * 0.45), testo
+                )
+            elif tipo == "f" and "/" in testo:
+                numeratore, denominatore = testo.split("/", 1)
+                font_frazione = self._font_frazione()
+                fm_frazione = QFontMetrics(font_frazione)
+                painter.setFont(font_frazione)
+                centro = x + larghezza_pezzo / 2.0
+                linea_y = riquadro.center().y()
+                spazio = 1.0
+                painter.drawText(
+                    QPointF(
+                        centro - fm_frazione.horizontalAdvance(numeratore) / 2.0,
+                        linea_y - spazio - fm_frazione.descent(),
+                    ),
+                    numeratore,
+                )
+                painter.drawLine(
+                    QPointF(x + 1.0, linea_y),
+                    QPointF(x + larghezza_pezzo - 1.0, linea_y),
+                )
+                painter.drawText(
+                    QPointF(
+                        centro - fm_frazione.horizontalAdvance(denominatore) / 2.0,
+                        linea_y + spazio + fm_frazione.ascent(),
+                    ),
+                    denominatore,
+                )
+            else:
+                painter.setFont(self.font)
+                painter.drawText(QPointF(x, base_y), testo)
+            x += larghezza_pezzo + 1.0
 
     def hoverEnterEvent(self, event: Any) -> None:
         self._hover = True
@@ -1274,75 +2152,302 @@ class LavagnaAlberoWidget(QWidget):
         self._scroll.setWidget(self._contenitore)
 
     def _formatta_valore(self, val: Fraction) -> str:
-        if val.denominator == 1:
-            return normalizza_con_cdot(str(val.numerator))
-        return normalizza_con_cdot(f"{val.numerator}/{val.denominator}")
+        segno = "−" if val < 0 else ""
+        assoluto = abs(val)
+        if assoluto.denominator == 1:
+            return segno + str(assoluto.numerator)
+        return segno + f"{assoluto.numerator}/{assoluto.denominator}"
+
+    def _formatta_nodo(self, nd: NodoTermine) -> str:
+        """Testo della pillola ricavato dal nodo strutturale."""
+        return self._formatta_elemento(nd.nodo_base)
+
+    def _formatta_elemento(self, el: Any) -> str:
+        """Formattazione ricorsiva e compatta di un nodo del modello metodi."""
+        if not isinstance(el, dict):
+            return normalizza_con_cdot(str(el))
+        tipo = el.get("tipo")
+        if tipo == "numero":
+            valore = el.get("valore", 0)
+            return self._formatta_valore(
+                valore if isinstance(valore, Fraction) else Fraction(int(valore))
+            )
+        if tipo == "frac":
+            return self._formatta_valore(
+                Fraction(
+                    int(el.get("segno", 1)) * int(el.get("n", 0)),
+                    int(el.get("d", 1)),
+                )
+            )
+        if tipo == "monomio":
+            coefficiente = Fraction(el.get("coefficiente", 0))
+            parti = el.get("parti")
+            if not parti:
+                grado = int(el.get("grado", 0))
+                parti = {el.get("variabile", "x"): grado} if grado else {}
+            letterale = "".join(
+                str(lettera) if int(esp) == 1 else f"{lettera}^{int(esp)}"
+                for lettera, esp in sorted(dict(parti).items())
+                if int(esp)
+            )
+            segno = "−" if coefficiente < 0 else ""
+            assoluto = abs(coefficiente)
+            if letterale and assoluto == 1:
+                corpo = letterale
+            elif letterale:
+                corpo = self._formatta_valore(assoluto) + letterale
+            else:
+                corpo = self._formatta_valore(assoluto)
+            return segno + corpo
+        if tipo == "potenza":
+            base = el.get("base", {})
+            testo_base = self._formatta_elemento(base)
+            atomica = base.get("tipo") == "gruppo" or (
+                base.get("tipo") == "numero"
+                and _valore_da_nodo_o_fraction(base) >= 0
+            )
+            if not atomica:
+                testo_base = f"({testo_base})"
+            return f"{testo_base}^{int(el.get('esponente', 1))}"
+        if tipo == "segnato":
+            segno = "−" if int(el.get("segno", 1)) < 0 else "+"
+            interno = self._formatta_elemento(el.get("elemento", {}))
+            if interno.startswith(("+", "−", "-")):
+                interno = f"({interno})"
+            return f"{segno}{interno}"
+        if tipo == "divisione":
+            return (
+                f"({self._formatta_elemento(el.get('dividendo', {}))}"
+                f" ÷ {self._formatta_elemento(el.get('divisore', {}))})"
+            )
+        if tipo == "prodotto":
+            return "·".join(
+                self._formatta_elemento(f) for f in el.get("fattori", [])
+            )
+        if tipo == "gruppo":
+            segno = "−" if int(el.get("segno", 1)) < 0 else ""
+            interno = " + ".join(
+                self._formatta_elemento(f) for f in el.get("elementi", [])
+            )
+            return f"{segno}({interno})"
+        return self._formatta_valore(_valore_da_nodo_o_fraction(el))
 
     def _tokenizza_vettore(
         self,
         nodi: list[NodoTermine],
         *,
         inline: bool = False,
-    ) -> list[tuple[str, str, NodoTermine | None]]:
+        separatore: str = "+",
+    ) -> list[_TokenRiga]:
         """Trasforma una riga in pillole e operatori, senza calcolare i prodotti."""
-        token: list[tuple[str, str, NodoTermine | None]] = []
+        token: list[_TokenRiga] = []
         for idx, nd in enumerate(nodi):
             if idx > 0:
-                # L'operatore '+' va sempre mostrato tra due termini additivi,
-                # anche quando la pillola successiva contiene un numero negativo.
-                token.append(("op", "+", None))
+                # L'operatore va sempre mostrato tra due termini: '+' per la
+                # somma, '×' o '÷' per le righe annidate delle operazioni.
+                token.append(_TokenRiga("op", separatore))
             token.extend(self._tokenizza_nodo(nd, inline=inline))
         return token
 
-    def _tokenizza_gruppo(self, nodi: list[NodoTermine]) -> list[tuple[str, str, NodoTermine | None]]:
-        token: list[tuple[str, str, NodoTermine | None]] = [("paren", "(", None)]
-        token.extend(self._tokenizza_vettore(nodi, inline=True))
-        token.append(("paren", ")", None))
-        return token
+    def _tokenizza_gruppo(self, nodi: list[NodoTermine]) -> list[_TokenRiga]:
+        return [
+            _TokenRiga("paren", "("),
+            *self._tokenizza_vettore(nodi, inline=True),
+            _TokenRiga("paren", ")"),
+        ]
+
+    def _parti_el(self, el: dict) -> list[tuple[str, str]]:
+        """Segmenti compatti: testo normale, apici e frazioni verticali."""
+        if not isinstance(el, dict):
+            return [("t", str(el))]
+        tipo = el.get("tipo")
+        if tipo == "numero":
+            valore = Fraction(el.get("valore", 0))
+            segno = [("t", "−")] if valore < 0 else []
+            assoluto = abs(valore)
+            corpo = (
+                [("f", f"{assoluto.numerator}/{assoluto.denominator}")]
+                if assoluto.denominator > 1
+                else [("t", str(assoluto.numerator))]
+            )
+            return segno + corpo
+        if tipo == "frac":
+            segno = [("t", "−")] if int(el.get("segno", 1)) < 0 else []
+            return segno + [("f", f"{int(el.get('n', 0))}/{int(el.get('d', 1))}")]
+        if tipo == "monomio":
+            coefficiente = Fraction(el.get("coefficiente", 0))
+            segno = [("t", "−")] if coefficiente < 0 else []
+            assoluto = abs(coefficiente)
+            lettere = el.get("parti")
+            if not lettere:
+                grado = int(el.get("grado", 0))
+                lettere = {el.get("variabile", "x"): grado} if grado else {}
+            corpo: list[tuple[str, str]] = []
+            if assoluto.denominator > 1:
+                corpo.append(("f", f"{assoluto.numerator}/{assoluto.denominator}"))
+            elif assoluto != 1 or not lettere:
+                corpo.append(("t", str(assoluto.numerator)))
+            for lettera, esponente in sorted(dict(lettere).items()):
+                if int(esponente) <= 0:
+                    continue
+                corpo.append(("t", str(lettera)))
+                if int(esponente) != 1:
+                    corpo.append(("e", str(int(esponente))))
+            return segno + (corpo or [("t", "0")])
+        if tipo == "potenza":
+            base = el.get("base", {})
+            parti = self._parti_el(base)
+            esponente = str(int(el.get("esponente", 1)))
+            semplice = (
+                base.get("tipo") == "numero"
+                and Fraction(base.get("valore", 0)) > 0
+            )
+            if semplice:
+                return parti + [("e", esponente)]
+            return [("t", "(")] + parti + [("t", ")"), ("e", esponente)]
+        if tipo == "segnato":
+            segno = "−" if int(el.get("segno", 1)) < 0 else ""
+            return ([("t", segno)] if segno else []) + self._parti_el(
+                el.get("elemento", {})
+            )
+        return [("t", self._formatta_elemento(el))]
+
+    def _token_numerico(self, nd: NodoTermine) -> _TokenRiga:
+        """Pillola compatta del nodo: frazioni verticali e apici senza segni."""
+        colore = (nd.parametri or {}).get("colore_selezione")
+        return _TokenRiga(
+            "pill",
+            testo=self._formatta_nodo(nd),
+            nodo=nd,
+            parti=self._parti_el(nd.nodo_base),
+            colore_selezione=QColor(colore) if colore else None,
+        )
+
+    def _tokenizza_elemento(self, nd: NodoTermine) -> list[_TokenRiga]:
+        """Token di un nodo elementare: una sola pillola testuale."""
+        return [self._token_numerico(nd)]
 
     def _tokenizza_nodo(
         self,
         nd: NodoTermine,
         *,
         inline: bool = False,
-    ) -> list[tuple[str, str, NodoTermine | None]]:
+    ) -> list[_TokenRiga]:
         base = nd.nodo_base if isinstance(nd.nodo_base, dict) else {}
+        if base.get("tipo") == "gruppo" and (nd.parametri or {}).get(
+            "mostra_elementi"
+        ):
+            return self._tokenizza_operando_divisione(nd)
+        if (nd.parametri or {}).get("mostra_annidata"):
+            # L'operazione è mostrata come singola pillola: la sua struttura
+            # compare nella riga annidata dedicata.
+            return [self._token_numerico(nd)]
         if base.get("tipo") == "prodotto":
-            token: list[tuple[str, str, NodoTermine | None]] = []
-            fattori = nd.assicura_fattori()
-            for idx, fattore in enumerate(fattori):
+            token: list[_TokenRiga] = []
+            for idx, fattore in enumerate(nd.assicura_fattori()):
                 if idx > 0:
-                    token.append(("op", "×", None))
+                    token.append(_TokenRiga("op", "×"))
                 token.extend(self._tokenizza_fattore(fattore))
-            return token or [("pill", self._formatta_valore(nd.valore), nd)]
+            return token or [self._token_numerico(nd)]
+        if base.get("tipo") == "divisione":
+            operandi = nd.assicura_operandi()
+            if len(operandi) == 2:
+                token = self._tokenizza_operando_divisione(operandi[0])
+                token.append(_TokenRiga("op", "÷"))
+                token.extend(self._tokenizza_operando_divisione(operandi[1]))
+                return token
+        if base.get("tipo") in ("potenza", "segnato"):
+            return self._tokenizza_elemento(nd)
         # ``inline`` resta nella firma per compatibilità, ma l'espansione non
         # viene mai resa dentro la riga genitore: ogni espansione è una
-        # sotto-riga separata (PROFONDITÀ AST), quindi i token restano quelli
-        # del nodo originario.
-        return [("pill", self._formatta_valore(nd.valore), nd)]
+        # sotto-riga separata (PROFONDITÀ AST).
+        return [self._token_numerico(nd)]
 
-    def _tokenizza_fattore(self, fattore: NodoTermine) -> list[tuple[str, str, NodoTermine | None]]:
+    def _tokenizza_operando_divisione(self, nd: NodoTermine) -> list[_TokenRiga]:
+        """Operando di divisione: gruppo espanso in una pillola per monomio.
+
+        È obbligatorio per il divisore: ``a ÷ (b ÷ c)`` non può diventare
+        ``a ÷ b ÷ c``. Per uniformità si raggruppa anche il dividendo composto.
+        """
+        base = nd.nodo_base if isinstance(nd.nodo_base, dict) else {}
+        if base.get("tipo") == "gruppo":
+            elementi = nd.assicura_operandi()
+            if elementi:
+                token: list[_TokenRiga] = [_TokenRiga("paren", "(")]
+                if int(base.get("segno", 1)) < 0:
+                    token.append(_TokenRiga("op", "−"))
+                for idx, elemento in enumerate(elementi):
+                    if idx > 0:
+                        token.append(_TokenRiga("op", "+"))
+                    token.extend(self._tokenizza_nodo(elemento, inline=True))
+                token.append(_TokenRiga("paren", ")"))
+                return token
+        composto = (
+            bool(nd.espansione)
+            or base.get("tipo") in ("prodotto", "divisione", "gruppo", "polinomio")
+            or len(nd.fattori) > 1
+            or len(nd.operandi) > 0
+        )
+        token = self._tokenizza_nodo(nd, inline=True)
+        if composto:
+            return [_TokenRiga("paren", "("), *token, _TokenRiga("paren", ")")]
+        return token
+
+    def _tokenizza_fattore(self, fattore: NodoTermine) -> list[_TokenRiga]:
         base = fattore.nodo_base if isinstance(fattore.nodo_base, dict) else {}
+        if base.get("tipo") == "gruppo" and (fattore.parametri or {}).get(
+            "mostra_elementi"
+        ):
+            elementi = fattore.assicura_operandi()
+            if elementi:
+                token: list[_TokenRiga] = [_TokenRiga("paren", "(")]
+                if int(base.get("segno", 1)) < 0:
+                    token.append(_TokenRiga("op", "−"))
+                for idx, elemento in enumerate(elementi):
+                    if idx > 0:
+                        token.append(_TokenRiga("op", "+"))
+                    token.extend(self._tokenizza_nodo(elemento, inline=True))
+                token.append(_TokenRiga("paren", ")"))
+                return token
         if base.get("tipo") == "prodotto":
-            token: list[tuple[str, str, NodoTermine | None]] = [("paren", "(", None)]
-            sotto_fattori = fattore.assicura_fattori()
-            for idx, sotto in enumerate(sotto_fattori):
+            token: list[_TokenRiga] = [_TokenRiga("paren", "(")]
+            for idx, sotto in enumerate(fattore.assicura_fattori()):
                 if idx > 0:
-                    token.append(("op", "×", None))
+                    token.append(_TokenRiga("op", "×"))
                 token.extend(self._tokenizza_fattore(sotto))
-            token.append(("paren", ")", None))
+            token.append(_TokenRiga("paren", ")"))
             return token
+        if base.get("tipo") == "divisione":
+            return [
+                _TokenRiga("paren", "("),
+                *self._tokenizza_nodo(fattore, inline=True),
+                _TokenRiga("paren", ")"),
+            ]
         # Anche un fattore espanso continua a mostrare il proprio token
         # originario: la sub-espressione compare nella riga figlia dedicata.
-        return [("pill", self._formatta_valore(fattore.valore), fattore)]
+        return self._tokenizza_elemento(fattore)
 
-    def _larghezza_token(self, tipo: str, testo: str, fm: QFontMetrics) -> float:
-        if tipo == "pill":
-            return max(44.0, float(fm.horizontalAdvance(testo)) + 22.0)
-        if tipo == "gap":
+    def _larghezza_token(self, token: _TokenRiga, fm: QFontMetrics) -> float:
+        if token.tipo == "pill":
+            if not token.parti:
+                return max(44.0, float(fm.horizontalAdvance(token.testo)) + 22.0)
+            larghezza = 0.0
+            for tipo, testo in token.parti:
+                if tipo == "f" and "/" in testo:
+                    numeratore, denominatore = testo.split("/", 1)
+                    larghezza += max(
+                        float(fm.horizontalAdvance(numeratore)),
+                        float(fm.horizontalAdvance(denominatore)),
+                    ) + 6.0
+                elif tipo == "e":
+                    larghezza += float(fm.horizontalAdvance(testo)) * 0.7 + 1.0
+                else:
+                    larghezza += float(fm.horizontalAdvance(testo))
+            return max(44.0, larghezza + 26.0)
+        if token.tipo == "gap":
             return 7.0
-        base = float(fm.horizontalAdvance(testo))
-        if tipo == "paren":
+        base = float(fm.horizontalAdvance(token.testo))
+        if token.tipo == "paren":
             return max(8.0, base + 5.0)
         return max(12.0, base + 9.0)
 
@@ -1354,6 +2459,8 @@ class LavagnaAlberoWidget(QWidget):
         etichetta: str,
         profondita: int,
         stile_riquadro: dict[str, Any] | None = None,
+        separatore: str = "+",
+        mostra_controlli: bool = True,
     ) -> QWidget:
         riga_w = QWidget()
         riga_w.setStyleSheet("background:#ffffff;")
@@ -1362,23 +2469,26 @@ class LavagnaAlberoWidget(QWidget):
         lay.setContentsMargins(profondita * 12, 0, 2, 0)
         lay.setSpacing(4)
 
-        btn_del = QPushButton("✕")
-        btn_del.setFixedSize(20, 20)
-        btn_del.setToolTip("Cancella questo nodo e tutti i sottoalberi sottostanti")
-        btn_del.setStyleSheet(
-            "background:#fdecec; color:#991b1b; border:none; border-radius:5px; font-weight:bold;"
-        )
-        btn_del.clicked.connect(lambda _c=False, nd=nodo_controllo: self.elimina_sottoalbero_richiesto.emit(nd))
-        lay.addWidget(btn_del)
+        if mostra_controlli:
+            btn_del = QPushButton("Elimina")
+            btn_del.setFixedHeight(22)
+            btn_del.setToolTip("Cancella questo nodo e tutti i sottoalberi sottostanti")
+            btn_del.setStyleSheet(
+                "background:#dc2626; color:#ffffff; border:1px solid #991b1b; "
+                "border-radius:6px; font-weight:bold; font-size:10px; padding:0 6px;"
+            )
+            btn_del.clicked.connect(lambda _c=False, nd=nodo_controllo: self.elimina_sottoalbero_richiesto.emit(nd))
+            lay.addWidget(btn_del)
 
-        btn_ref = QPushButton("↻")
-        btn_ref.setFixedSize(20, 20)
-        btn_ref.setToolTip("Rigenera i numeri a caso di questo nodo e aggiorna i sottoalberi sottostanti")
-        btn_ref.setStyleSheet(
-            "background:#e8f0fe; color:#1d4ed8; border:none; border-radius:5px; font-weight:bold;"
-        )
-        btn_ref.clicked.connect(lambda _c=False, nd=nodo_controllo: self.rigenera_sottoalbero_richiesto.emit(nd))
-        lay.addWidget(btn_ref)
+            btn_ref = QPushButton("Rigenera")
+            btn_ref.setFixedHeight(22)
+            btn_ref.setToolTip("Rigenera i numeri a caso di questo nodo e aggiorna i sottoalberi sottostanti")
+            btn_ref.setStyleSheet(
+                "background:#2563eb; color:#ffffff; border:1px solid #1e40af; "
+                "border-radius:6px; font-weight:bold; font-size:10px; padding:0 6px;"
+            )
+            btn_ref.clicked.connect(lambda _c=False, nd=nodo_controllo: self.rigenera_sottoalbero_richiesto.emit(nd))
+            lay.addWidget(btn_ref)
 
         lbl = QLabel(normalizza_con_cdot(etichetta))
         lbl.setFixedHeight(20)
@@ -1389,15 +2499,17 @@ class LavagnaAlberoWidget(QWidget):
         font_nodo = QFont("DejaVu Sans", 10, QFont.DemiBold)
         fm = QFontMetrics(font_nodo)
 
-        token = self._tokenizza_vettore(nodi_riga)
-        larghezze = [self._larghezza_token(tipo, testo, fm) for tipo, testo, _nd in token]
+        token = self._tokenizza_vettore(nodi_riga, separatore=separatore)
+        larghezze = [self._larghezza_token(t, fm) for t in token]
         gap = 2.0
         larghezza_contenuto = sum(larghezze) + gap * max(0, len(larghezze) - 1)
 
         ha_box = stile_riquadro is not None
         pad_x = 8.0 if ha_box else 0.0
         pad_y = 3.0 if ha_box else 0.0
-        alt_vista = int(26.0 + pad_y * 2.0 + 4.0)
+        # Altezza pensata per contenere frazioni verticali e apici.
+        altezza_pillola = 30.0
+        alt_vista = int(altezza_pillola + pad_y * 2.0 + 4.0)
         larg_vista = int(max(110.0, larghezza_contenuto + pad_x * 2.0 + 10.0))
 
         # Altezza fissa: il layout verticale non deve allungare le righe né
@@ -1426,11 +2538,18 @@ class LavagnaAlberoWidget(QWidget):
 
         x_pos = 4.0 + pad_x
         y_pill = 1.0 + pad_y
-        y_testo = y_pill + max(0.0, (26.0 - float(fm.height())) / 2.0)
+        y_testo = y_pill + max(0.0, (altezza_pillola - float(fm.height())) / 2.0)
 
-        for (tipo, testo, nd), w in zip(token, larghezze):
-            if tipo == "pill" and nd is not None:
-                if nd.indice_colore >= 0:
+        for t, w in zip(token, larghezze):
+            if t.tipo == "pill" and t.nodo is not None:
+                nd = t.nodo
+                if nd.eliminato:
+                    c_bg, c_hov, c_fg = (
+                        QColor("#fee2e2"),
+                        QColor("#fecaca"),
+                        QColor("#991b1b"),
+                    )
+                elif nd.indice_colore >= 0:
                     st = PALETTE_SELEZIONE[nd.indice_colore % len(PALETTE_SELEZIONE)]
                     c_bg, c_hov, c_fg = st["pill_bg"], st["pill_hov"], st["pill_fg"]
                 else:
@@ -1440,27 +2559,37 @@ class LavagnaAlberoWidget(QWidget):
                         COLORE_NON_SELEZIONATO_FG,
                     )
 
-                rect = QRectF(x_pos, y_pill, w, 26.0)
+                rect = QRectF(x_pos, y_pill, w, altezza_pillola)
                 pillola = _PillolaNumeroItem(
                     rect=rect,
-                    testo=testo,
+                    testo=t.testo,
                     font=font_nodo,
                     colore_sfondo=c_bg,
                     colore_hover=c_hov,
                     colore_testo=c_fg,
                     nodo=nd,
                     on_clic=self.termine_cliccato.emit,
+                    parti=t.parti,
+                    colore_selezione=t.colore_selezione,
                 )
                 pillola.setZValue(2)
-                pillola.setToolTip(f"Valore: {testo} — clicca per selezionare colore e generare la sotto-espressione")
+                pillola.setToolTip(
+                    "Termine eliminato — clicca per ripristinarlo"
+                    if nd.eliminato
+                    else f"Valore: {t.testo} — clicca per selezionare colore e generare la sotto-espressione"
+                )
                 scene.addItem(pillola)
-            elif tipo in ("op", "paren") and testo:
-                item = QGraphicsSimpleTextItem(testo)
+            elif t.tipo in ("op", "paren") and t.testo:
+                item = QGraphicsSimpleTextItem(t.testo)
                 item.setFont(font_nodo)
                 item.setBrush(QBrush(QColor("#333333")))
                 item.setAcceptedMouseButtons(Qt.NoButton)
                 item.setZValue(1)
-                item.setPos(x_pos + max(0.0, (w - float(fm.horizontalAdvance(testo))) / 2.0), y_testo)
+                item.setPos(
+                    x_pos
+                    + max(0.0, (w - float(fm.horizontalAdvance(t.testo))) / 2.0),
+                    y_testo,
+                )
                 scene.addItem(item)
             x_pos += w + gap
 
@@ -1469,11 +2598,75 @@ class LavagnaAlberoWidget(QWidget):
         lay.addStretch()
         return riga_w
 
-    def disegna_albero(self, radice: NodoTermine | None) -> None:
+    def _pulisci_righe(self) -> None:
         while self._lay_righe.count() > 1:
             item = self._lay_righe.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
+
+    def disegna_vettore(
+        self,
+        nodi: list[NodoTermine],
+        *,
+        etichetta: str = "",
+        operazioni: list[tuple] | None = None,
+    ) -> None:
+        """Disegna un vettore come riga di pillole e, sotto, le operazioni annidate.
+
+        ``operazioni`` è una lista di ``(nodo, separatore, titolo)``: il nodo
+        contiene la struttura (fattori o operandi) e viene mostrato su un
+        livello GUI superiore, senza far parte del vettore reale.
+        """
+        self._pulisci_righe()
+        if not nodi:
+            return
+        riga_w = self._costruisci_riga_pills(
+            nodo_controllo=nodi[0],
+            nodi_riga=nodi,
+            etichetta=etichetta,
+            profondita=0,
+            stile_riquadro=None,
+        )
+        self._lay_righe.insertWidget(self._lay_righe.count() - 1, riga_w)
+
+        for voce in operazioni or []:
+            nodo, separatore, titolo = voce[0], voce[1], voce[2]
+            on_elimina = voce[3] if len(voce) > 3 else None
+            base = nodo.nodo_base if isinstance(nodo.nodo_base, dict) else {}
+            if base.get("tipo") == "prodotto":
+                componenti = nodo.assicura_fattori()
+            elif base.get("tipo") == "divisione":
+                componenti = nodo.assicura_operandi()
+            else:
+                continue
+            if not componenti:
+                continue
+            riga_op = self._costruisci_riga_pills(
+                nodo_controllo=nodo,
+                nodi_riga=componenti,
+                etichetta=titolo,
+                profondita=1,
+                stile_riquadro=None,
+                separatore=separatore,
+                mostra_controlli=False,
+            )
+            if callable(on_elimina):
+                pulsante = QPushButton("Elimina passaggio")
+                pulsante.setFixedHeight(22)
+                pulsante.setStyleSheet(
+                    "background:#fef2f2; color:#991b1b; border:1px solid #fca5a5; "
+                    "border-radius:6px; font-weight:bold; font-size:10px; padding:0 6px;"
+                )
+                pulsante.clicked.connect(
+                    lambda _c=False, nd=nodo: on_elimina(nd)
+                )
+                layout_riga = riga_op.layout()
+                if layout_riga is not None:
+                    layout_riga.insertWidget(0, pulsante)
+            self._lay_righe.insertWidget(self._lay_righe.count() - 1, riga_op)
+
+    def disegna_albero(self, radice: NodoTermine | None) -> None:
+        self._pulisci_righe()
 
         if radice is None:
             return
@@ -1495,10 +2688,12 @@ class LavagnaAlberoWidget(QWidget):
             self._lay_righe.insertWidget(self._lay_righe.count() - 1, riga_w)
 
             def _nodi_token_visibili(nd: NodoTermine):
-                """Nodi realmente resi come token: il nodo e i suoi fattori."""
+                """Nodi realmente resi come token: il nodo, i suoi fattori e operandi."""
                 yield nd
                 for fattore in nd.fattori:
                     yield from _nodi_token_visibili(fattore)
+                for operando in nd.operandi:
+                    yield from _nodi_token_visibili(operando)
 
             for nd in nodi_riga:
                 for visibile in _nodi_token_visibili(nd):
@@ -1514,7 +2709,10 @@ class LavagnaAlberoWidget(QWidget):
                     _aggiungi_sottoalbero(
                         nodo_ctrl=visibile,
                         nodi_riga=visibile.espansione,
-                        titolo=f"Prof. AST {visibile.profondita + 1}:",
+                        titolo=(
+                            ("− " if int(visibile.parametri.get("segno_gruppo", 1)) < 0 else "")
+                            + f"Prof. AST {visibile.profondita + 1}:"
+                        ),
                         profondita=profondita + 1,
                         stile_riquadro=st_figlio,
                     )
@@ -1535,7 +2733,8 @@ class PannelloSoluzioniWidget(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.vettori_passaggi: list[list[dict]] = []
-        self.risultato_finale: Fraction = Fraction(0)
+        self.risultato_finale: Any = Fraction(0)
+        self.modalita_algebra = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -1622,6 +2821,13 @@ class PannelloSoluzioniWidget(QWidget):
             self.combo_algoritmo.setCurrentIndex(self.MODALITA_ALGORITMI.index(modalita))
 
     def _e_ridotto_finale(self, vec: list[dict]) -> bool:
+        if self.modalita_algebra:
+            if not vec:
+                return True
+            if callable(_lib_passo_algebrica):
+                _nuovo, cambiato = _lib_passo_algebrica(vec, tutte=False)
+                return not cambiato
+            return True
         if len(vec) != 1:
             return False
         el = vec[0]
@@ -1637,9 +2843,25 @@ class PannelloSoluzioniWidget(QWidget):
         return False
 
     def carica_espressione(self, vettore: list[dict]) -> None:
+        self.modalita_algebra = False
         self.vettori_passaggi = [vettore] if vettore else []
         self.risultato_finale = _calcola_totale_sicuro(vettore) if vettore else Fraction(0)
         self.vista_espressione.imposta_contenuto(_mostra_espressione_sicura(vettore) if vettore else "")
+        self.vista_risultato.imposta_contenuto("")
+        self._ricostruisci_vista_passaggi()
+
+    def carica_espressione_algebrica(self, vettore: list[dict]) -> None:
+        """Carica un'espressione algebrica e ne prepara lo svolgimento a passi."""
+        self.modalita_algebra = True
+        self.vettori_passaggi = [vettore] if vettore else []
+        self.risultato_finale = (
+            _lib_risolvi_algebrica(vettore, tutte=False)
+            if vettore and callable(_lib_risolvi_algebrica)
+            else []
+        )
+        self.vista_espressione.imposta_contenuto(
+            _mostra_espressione_sicura(vettore) if vettore else ""
+        )
         self.vista_risultato.imposta_contenuto("")
         self._ricostruisci_vista_passaggi()
 
@@ -1673,7 +2895,14 @@ class PannelloSoluzioniWidget(QWidget):
 
             self._lay_passaggi.insertWidget(self._lay_passaggi.count() - 1, riga_w)
 
-        if self.vettori_passaggi and self._e_ridotto_finale(self.vettori_passaggi[-1]):
+        if self.modalita_algebra:
+            self.vista_risultato.imposta_contenuto(
+                _mostra_espressione_sicura(
+                    self.risultato_finale
+                    or [{"tipo": "numero", "valore": 0}]
+                )
+            )
+        elif self.vettori_passaggi and self._e_ridotto_finale(self.vettori_passaggi[-1]):
             self.vista_risultato.imposta_contenuto(
                 _mat_sicuro(_riga_sicura(_mn_sicuro(self.risultato_finale)))
             )
@@ -1682,6 +2911,18 @@ class PannelloSoluzioniWidget(QWidget):
         if not self.vettori_passaggi:
             return
         corrente = self.vettori_passaggi[-1]
+        if self.modalita_algebra:
+            if self._e_ridotto_finale(corrente):
+                return
+            indice_algoritmo = self.combo_algoritmo.currentIndex()
+            nuovo, _cambiato = _lib_passo_algebrica(
+                corrente, tutte=(indice_algoritmo == 0)
+            )
+            if not nuovo or nuovo == corrente:
+                nuovo = _lib_risolvi_algebrica(corrente, tutte=False)
+            self.vettori_passaggi.append(nuovo)
+            self._ricostruisci_vista_passaggi()
+            return
         if self._e_ridotto_finale(corrente):
             self.vista_risultato.imposta_contenuto(
                 _mat_sicuro(_riga_sicura(_mn_sicuro(self.risultato_finale)))
@@ -1703,6 +2944,19 @@ class PannelloSoluzioniWidget(QWidget):
         if not self.vettori_passaggi:
             return
         indice_algoritmo = self.combo_algoritmo.currentIndex()
+        if self.modalita_algebra:
+            for _ in range(80):
+                if self._e_ridotto_finale(self.vettori_passaggi[-1]):
+                    break
+                corrente = self.vettori_passaggi[-1]
+                nuovo, _cambiato = _lib_passo_algebrica(
+                    corrente, tutte=(indice_algoritmo == 0)
+                )
+                if not nuovo or nuovo == corrente:
+                    break
+                self.vettori_passaggi.append(nuovo)
+            self._ricostruisci_vista_passaggi()
+            return
         for _ in range(80):
             if self._e_ridotto_finale(self.vettori_passaggi[-1]):
                 break
@@ -2188,7 +3442,7 @@ class PannelloLibrerieVlibWidget(QWidget):
             f"        if dati.get('mescola'):\n"
             f"            vettore = shuffle_espressione(vettore)\n"
             f"    risultato = calcolo_totale(vettore)\n"
-            f"    testo = '<p>Calcola: ' + mostra_espressione(vettore) + '</p>'\n"
+            f"    testo = mostra_espressione(vettore)\n"
             f"    modalita = dati.get('modalita', 'livelli')\n"
             f"    if modalita == 'totale':\n"
             f"        soluzione = '<p>Risultato: ' + mat(riga(mn(risultato))) + '</p>'\n"
@@ -2326,6 +3580,862 @@ class PannelloLibrerieVlibWidget(QWidget):
 # ---------------------------------------------------------------------------
 # Widget/finestra principale
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Scheda Algebra: generazione polinomiale e passaggi didattici
+# ---------------------------------------------------------------------------
+class DialogoParametriAlgebra(QDialog):
+    """Parametri della prima generazione algebrica."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Parametri algebra")
+        self.resize(380, 270)
+
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        form.setVerticalSpacing(3)
+
+        self.spin_monomi = QSpinBox()
+        self.spin_monomi.setRange(1, 10)
+        self.spin_monomi.setValue(2)
+        self.spin_visibili = QSpinBox()
+        self.spin_visibili.setRange(0, 10)
+        self.spin_visibili.setValue(2)
+        self.spin_lettere = QSpinBox()
+        self.spin_lettere.setRange(1, 5)
+        self.spin_lettere.setValue(2)
+        self.edit_lettere = QLineEdit()
+        self.edit_lettere.setPlaceholderText("vuoto = lettere casuali")
+        self.spin_esponente_min = QSpinBox()
+        self.spin_esponente_min.setRange(0, 9)
+        self.spin_esponente_min.setValue(0)
+        self.spin_esponente = QSpinBox()
+        self.spin_esponente.setRange(1, 9)
+        self.spin_esponente.setValue(5)
+        self.chk_zeri = QCheckBox("Mostra gli zeri dentro le parentesi")
+
+        form.addRow("Monomi totali:", self.spin_monomi)
+        form.addRow("Monomi visibili:", self.spin_visibili)
+        form.addRow("Numero lettere:", self.spin_lettere)
+        form.addRow("Lettere fisse:", self.edit_lettere)
+        form.addRow("Esponente min:", self.spin_esponente_min)
+        form.addRow("Esponente max:", self.spin_esponente)
+        form.addRow("", self.chk_zeri)
+        layout.addLayout(form)
+
+        pulsanti = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        pulsanti.accepted.connect(self.accept)
+        pulsanti.rejected.connect(self.reject)
+        layout.addWidget(pulsanti)
+
+    def parametri(self) -> dict[str, Any]:
+        """Restituisce i parametri scelti, pronti per il generatore."""
+        return {
+            "n_monomi": self.spin_monomi.value(),
+            "n_visibili": self.spin_visibili.value(),
+            "n_lettere": self.spin_lettere.value(),
+            "lettere": self.edit_lettere.text().strip() or None,
+            "esponente_min": self.spin_esponente_min.value(),
+            "esponente_max": self.spin_esponente.value(),
+            "mostra_zeri": self.chk_zeri.isChecked(),
+        }
+
+
+def _formatta_parti(parti: tuple[tuple[str, int], ...]) -> str:
+    """Testo compatto di una parte letterale: ``a²b``."""
+    if not parti:
+        return "termine noto"
+    return "".join(
+        lettera if esponente == 1 else f"{lettera}^{esponente}"
+        for lettera, esponente in parti
+    )
+
+
+class DialogoGeneraSomma(QDialog):
+    """Sceglie quali monomi generare e con quale quantità."""
+
+    def __init__(
+        self,
+        disponibili: list[tuple[tuple[str, int], ...]],
+        bersaglio: tuple[tuple[str, int], ...] | set[tuple[tuple[str, int], ...]],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Genera somma")
+        self.resize(430, 380)
+
+        if isinstance(bersaglio, (set, frozenset, list)):
+            self.bersagli = {tuple(sorted(parti)) for parti in bersaglio}
+        else:
+            self.bersagli = {tuple(sorted(bersaglio))}
+
+        layout = QVBoxLayout(self)
+        info = QLabel(
+            "Seleziona i monomi da generare e quante volte. "
+            "Per un monomio diverso dai bersagli il minimo è 2 termini."
+        )
+        info.setWordWrap(True)
+        layout.addWidget(info)
+
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        contenitore = QWidget()
+        form = QFormLayout(contenitore)
+        self._righe: dict[tuple[tuple[str, int], ...], tuple[QCheckBox, QSpinBox]] = {}
+        for parti in disponibili:
+            e_bersaglio = parti in self.bersagli
+            casella = QCheckBox(_formatta_parti(parti))
+            casella.setChecked(e_bersaglio)
+            if e_bersaglio:
+                # I monomi bersaglio devono restare selezionati: la somma
+                # generata deve conservarne il valore.
+                casella.setEnabled(False)
+            spin = QSpinBox()
+            spin.setRange(1 if e_bersaglio else 2, 8)
+            spin.setValue(1 if e_bersaglio else 2)
+            riga = QWidget()
+            lay = QHBoxLayout(riga)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.addWidget(casella)
+            lay.addWidget(spin)
+            lay.addStretch()
+            form.addRow(riga)
+            self._righe[parti] = (casella, spin)
+        area.setWidget(contenitore)
+        layout.addWidget(area, stretch=1)
+
+        pulsanti = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        pulsanti.accepted.connect(self.accept)
+        pulsanti.rejected.connect(self.reject)
+        layout.addWidget(pulsanti)
+
+    def selezioni(self) -> dict[tuple[tuple[str, int], ...], int]:
+        """Monomi selezionati con la loro quantità."""
+        return {
+            parti: spin.value()
+            for parti, (casella, spin) in self._righe.items()
+            if casella.isChecked()
+        }
+
+
+class DialogoOperazioneMonomi(QDialog):
+    """Sceglie Divisione o Moltiplicazione sui monomi selezionati."""
+
+    def __init__(
+        self,
+        monomi: list[Any],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Operazione sui monomi")
+        self.resize(380, 200)
+
+        layout = QVBoxLayout(self)
+        elenco = ", ".join(
+            _formatta_parti(m.parti) if m.parti else str(m.coefficiente)
+            for m in monomi
+        )
+        info = QLabel(f"Monomi selezionati: {elenco}")
+        info.setWordWrap(True)
+        layout.addWidget(info)
+
+        form = QFormLayout()
+        self.combo_operazione = QComboBox()
+        self.combo_operazione.addItem("Somma", "somma")
+        self.combo_operazione.addItem("Divisione", "divisione")
+        self.combo_operazione.addItem("Moltiplicazione", "moltiplicazione")
+        form.addRow("Operazione:", self.combo_operazione)
+        layout.addLayout(form)
+
+        pulsanti = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        pulsanti.accepted.connect(self.accept)
+        pulsanti.rejected.connect(self.reject)
+        layout.addWidget(pulsanti)
+
+    def operazione(self) -> str:
+        return str(self.combo_operazione.currentData())
+
+    def n_fattori(self) -> int:
+        return 1
+
+
+class AlgebraTab(QWidget):
+    """Pannello algebra incorporato nella pagina «Lavagna AST».
+
+    La parte numerica segue il tipo scelto nello Studio (interi o frazioni);
+    espressioni ed equazioni sono selezionate dal chiamante. Il modello è
+    separato da quello aritmetico: nessun impatto sulla lavagna numerica.
+    """
+
+    espressione_generata = Signal(list)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.tipo_numero = "interi"
+        self.sottotipo = "Espressioni"
+        self.espressione = None
+        self.vettore_corrente: list[dict] = []
+        # Vettore matematico effettivo: contiene le operazioni applicate.
+        # La riga a pillole mostra invece il vettore visuale.
+        self.vettore_reale: list[dict] = []
+        self.mostra_zeri = False
+        self.shuffle_attivo = True
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(5)
+
+        self._selezionati: set[int] = set()
+        self._vincolati: dict[int, int] = {}
+        self._operazioni_display: list[dict] = []
+        self._colori_selezione = [
+            QColor("#2563eb"),
+            QColor("#059669"),
+            QColor("#7c3aed"),
+            QColor("#d97706"),
+            QColor("#db2777"),
+        ]
+        self._indice_colore_selezione = 0
+        self.colore_selezione = self._colori_selezione[0]
+
+        self.chk_multipla = QCheckBox("Selezione multipla")
+        layout.addWidget(self.chk_multipla)
+
+        self.lbl_info = QLabel("Nessuna espressione generata.")
+        layout.addWidget(self.lbl_info)
+
+        self.lavagna = LavagnaAlberoWidget(self)
+        self.lavagna.termine_cliccato.connect(self._configura_monomio)
+        self.lavagna.elimina_sottoalbero_richiesto.connect(self._elimina_riga)
+        self.lavagna.rigenera_sottoalbero_richiesto.connect(self._rigenera_riga)
+        layout.addWidget(self.lavagna, stretch=1)
+
+        self.btn_unificata = QPushButton()
+        self.btn_unificata.hide()
+        self.btn_unificata.clicked.connect(self._apri_operazione)
+        layout.addWidget(self.btn_unificata)
+
+        self.vista_corrente = VistaFormulaHtml(
+            min_h=40, max_h=90, font_size=17, parent=self
+        )
+        layout.addWidget(self.vista_corrente)
+
+        self.vista_risultato = VistaFormulaHtml(
+            min_h=40, max_h=90, font_size=17, parent=self
+        )
+        layout.addWidget(self.vista_risultato)
+
+        self.imposta_sottotipo("Espressioni")
+
+    def imposta_tipo_numero(self, tipo: str) -> None:
+        """Allinea la parte numerica al selettore interi/frazioni dello Studio."""
+        self.tipo_numero = tipo if tipo in ("interi", "frazioni") else "interi"
+
+    def imposta_shuffle(self, attivo: bool) -> None:
+        """Attiva/disattiva lo shuffle matematico della sola vista/solutore."""
+        self.shuffle_attivo = bool(attivo)
+
+    def imposta_sottotipo(self, sottotipo: str) -> None:
+        """Abilita i comandi solo per la modalità Espressioni."""
+        self.sottotipo = sottotipo
+        attivo = sottotipo == "Espressioni"
+        self.chk_multipla.setEnabled(attivo)
+        self.lavagna.setEnabled(attivo)
+        if not attivo:
+            self.lbl_info.setText("Modalità Equazioni non ancora disponibile.")
+
+    @staticmethod
+    def _e_piano(elemento: Any) -> bool:
+        """Vero se l'elemento e' un monomio piano (una singola pillola)."""
+        return (
+            isinstance(elemento, dict)
+            and elemento.get("tipo") in ("monomio", "numero", "frac")
+        )
+
+    def _ricava_corrente(self) -> None:
+        """Ricava il livello 0 GUI (monomi piani) e il livello 1 (operazioni)
+        da ``vettore_reale``. I riferimenti oggetto sono conservati cosi'
+        che i confronti ``is`` tra ``vettore_corrente`` e ``nodo_base``
+        restino validi."""
+        self.vettore_corrente = [
+            elemento for elemento in self.vettore_reale if self._e_piano(elemento)
+        ]
+        self._operazioni_display = [
+            elemento
+            for elemento in self.vettore_reale
+            if isinstance(elemento, dict)
+            and elemento.get("tipo") in ("prodotto", "divisione", "gruppo")
+            and not self._e_piano(elemento)
+        ]
+
+    def _genera(self) -> None:
+        try:
+            if not callable(_lib_genera_prima_algebrica):
+                raise RuntimeError("Motore algebra non disponibile.")
+            dialogo = DialogoParametriAlgebra(self)
+            if dialogo.exec() != QDialog.Accepted:
+                return
+            parametri = dialogo.parametri()
+            espressione = _lib_genera_prima_algebrica(
+                tipo_numero=self.tipo_numero,
+                n_monomi=parametri["n_monomi"],
+                n_visibili=parametri["n_visibili"],
+                n_lettere=parametri["n_lettere"],
+                lettere=parametri["lettere"],
+                esponente_min=parametri["esponente_min"],
+                esponente_max=parametri["esponente_max"],
+                num_max=9,
+                max_den=33,
+            )
+            self.espressione = espressione
+            self.mostra_zeri = bool(parametri["mostra_zeri"])
+            self._operazioni_display = []
+            self._selezionati.clear()
+            self._vincolati.clear()
+            self.vettore_corrente = espressione.a_nodo(mostra_zeri=self.mostra_zeri)
+            self.vettore_reale = list(self.vettore_corrente)
+            self._mostra("Espressione generata.")
+        except Exception as exc:
+            QMessageBox.warning(self, "Algebra", str(exc))
+
+    def _mostra(self, messaggio: str) -> None:
+        if self.espressione is not None:
+            messaggio += (
+                f" Monomi: {len(self.espressione.monomi)},"
+                f" visibili: {self.espressione.visibili},"
+                f" nulli: {self.espressione.invisibili}."
+            )
+        self.lbl_info.setText(messaggio)
+        nodi = [
+            NodoTermine(
+                profondita=1,
+                valore=_valore_nodo_sicuro(elemento),
+                nodo_base=elemento,
+                parametri={
+                    "algebra": True,
+                    "tipo_numero": self.tipo_numero,
+                    "colore_selezione": (
+                        self.colore_selezione.name()
+                        if id(elemento) in self._selezionati
+                        else None
+                    ),
+                },
+                indice_colore=-1,
+            )
+            for elemento in self.vettore_corrente
+        ]
+
+        operazioni: list[tuple[NodoTermine, str, str, Any]] = []
+        for base in self._operazioni_display:
+            nodo_display = NodoTermine(
+                profondita=1,
+                valore=Fraction(0),
+                nodo_base=base,
+                parametri={
+                    "algebra": True,
+                    "mostra_elementi": base.get("tipo") in ("divisione", "prodotto"),
+                },
+            )
+            if base.get("tipo") == "prodotto":
+                operazioni.append(
+                    (nodo_display, "×", "Moltiplicazione:", self._elimina_operazione)
+                )
+            elif base.get("tipo") == "divisione":
+                operazioni.append(
+                    (nodo_display, "÷", "Divisione:", self._elimina_operazione)
+                )
+
+        self.lavagna.disegna_vettore(
+            nodi, etichetta="Espressione:", operazioni=operazioni
+        )
+        self._aggiorna_pillola_unificata()
+        vettore_mostrato = self.vettore_reale
+        if self.shuffle_attivo and callable(_lib_shuffle_matematico):
+            vettore_mostrato = _lib_shuffle_matematico(self.vettore_reale)
+        self.vista_corrente.imposta_contenuto(
+            _mostra_espressione_sicura(
+                vettore_mostrato or [{"tipo": "numero", "valore": 0}]
+            )
+        )
+        finale = (
+            _lib_risolvi_algebrica(vettore_mostrato, tutte=False)
+            if vettore_mostrato and callable(_lib_risolvi_algebrica)
+            else []
+        )
+        self.vista_risultato.imposta_contenuto(
+            _mostra_espressione_sicura(
+                finale or [{"tipo": "numero", "valore": 0}]
+            )
+        )
+        self.espressione_generata.emit(vettore_mostrato)
+
+    def _aggiorna_pillola_unificata(self) -> None:
+        """Pillola unica sotto la riga, con il colore della selezione corrente."""
+        if not self._selezionati:
+            self.btn_unificata.hide()
+            return
+        testi = [
+            self.lavagna._formatta_elemento(elemento)
+            for elemento in self.vettore_corrente
+            if id(elemento) in self._selezionati
+        ]
+        self.btn_unificata.setText("  +  ".join(testi))
+        colore = self.colore_selezione
+        self.btn_unificata.setStyleSheet(
+            f"background:{colore.lighter(190).name()};"
+            f" border:2px solid {colore.name()};"
+            " border-radius:11px; padding:4px 12px; font-weight:bold; color:#111827;"
+        )
+        self.btn_unificata.show()
+
+    def _configura_monomio(self, nodo: NodoTermine, _modalita: str = "algoritmo") -> None:
+        """Seleziona il monomio e apre la finestra delle operazioni."""
+        try:
+            indice = next(
+                (
+                    i
+                    for i, elemento in enumerate(self.vettore_corrente)
+                    if elemento is nodo.nodo_base
+                ),
+                None,
+            )
+            if indice is None:
+                # Pillola di un'operazione di livello 1 (fattore/operando):
+                # e' solo a scopo illustrativo, non e' un monomio selezionabile.
+                self.lbl_info.setText(
+                    "Questo termine fa parte di un'operazione gia' applicata."
+                )
+                return
+            chiave = id(self.vettore_corrente[indice])
+            if chiave in self._vincolati:
+                self.lbl_info.setText(
+                    "Questo monomio è già stato usato in un'operazione."
+                )
+                return
+            if self.chk_multipla.isChecked():
+                if chiave in self._selezionati:
+                    self._selezionati.discard(chiave)
+                    if not self._selezionati:
+                        # Nuova selezione: cambia colore.
+                        self._indice_colore_selezione = (
+                            self._indice_colore_selezione + 1
+                        ) % len(self._colori_selezione)
+                        self.colore_selezione = self._colori_selezione[
+                            self._indice_colore_selezione
+                        ]
+                else:
+                    if len(self._selezionati) >= 5:
+                        self.lbl_info.setText(
+                            "Massimo 5 monomi selezionabili insieme."
+                        )
+                        return
+                    if self._selezione_incompatibile(self.vettore_corrente[indice]):
+                        self.lbl_info.setText(
+                            "Non puoi selezionare due monomi simili."
+                        )
+                        return
+                    self._selezionati.add(chiave)
+                self._mostra("Selezione aggiornata.")
+                return
+            if chiave not in self._selezionati:
+                self._selezionati = {chiave}
+            self._apri_operazione()
+        except Exception as exc:
+            QMessageBox.warning(self, "Algebra", str(exc))
+
+    def _cerca_elemento(self, nodo_base: dict) -> bool:
+        """Vero se ``nodo_base`` esiste anche annidato dentro il vettore."""
+
+        def _in_lista(lista: list) -> bool:
+            for elemento in lista:
+                if elemento is nodo_base:
+                    return True
+                if isinstance(elemento, dict) and _in_nodo(elemento):
+                    return True
+            return False
+
+        def _in_nodo(elemento: dict) -> bool:
+            for chiave in ("elementi", "fattori"):
+                if isinstance(elemento.get(chiave), list) and _in_lista(
+                    elemento[chiave]
+                ):
+                    return True
+            for chiave in ("dividendo", "divisore", "base", "elemento"):
+                valore = elemento.get(chiave)
+                if valore is nodo_base:
+                    return True
+                if isinstance(valore, dict) and _in_nodo(valore):
+                    return True
+            return False
+
+        if _in_lista(self.vettore_corrente):
+            return True
+        for operazione in self._operazioni_display:
+            if _in_nodo(operazione):
+                return True
+        return False
+
+    def _sostituisci_elemento(self, vecchio: dict, nuovi: list[dict]) -> bool:
+        """Sostituisce ``vecchio`` con ``nuovi`` ovunque nel vettore."""
+
+        def _in_lista(lista: list) -> bool:
+            for indice, elemento in enumerate(lista):
+                if elemento is vecchio:
+                    lista[indice:indice + 1] = nuovi
+                    return True
+                if isinstance(elemento, dict) and _in_nodo(elemento):
+                    return True
+            return False
+
+        def _in_nodo(elemento: dict) -> bool:
+            for chiave in ("elementi", "fattori"):
+                if isinstance(elemento.get(chiave), list) and _in_lista(
+                    elemento[chiave]
+                ):
+                    return True
+            for chiave in ("dividendo", "divisore", "base", "elemento"):
+                valore = elemento.get(chiave)
+                if valore is vecchio:
+                    elemento[chiave] = (
+                        nuovi[0] if len(nuovi) == 1 else _nodo_gruppo_sicuro(nuovi)
+                    )
+                    return True
+                if isinstance(valore, dict) and _in_nodo(valore):
+                    return True
+            return False
+
+        if _in_lista(self.vettore_corrente):
+            return True
+        for operazione in self._operazioni_display:
+            if _in_nodo(operazione):
+                return True
+        return False
+
+    def _apri_operazione_locale(self, elemento: dict) -> None:
+        """Operazione su un singolo monomio annidato (es. numeratore divisione)."""
+        try:
+            if not callable(_lib_valuta_polinomio):
+                raise RuntimeError("Valutatore algebrico non disponibile.")
+            selezionati = _lib_valuta_polinomio(elemento).termini
+            if not selezionati:
+                return
+            dialogo = DialogoOperazioneMonomi(selezionati, self)
+            if dialogo.exec() != QDialog.Accepted:
+                return
+            operazione = dialogo.operazione()
+            if operazione == "divisione":
+                if not callable(_lib_genera_divisione_monomi):
+                    raise RuntimeError("Motore algebra non disponibile.")
+                nodo = _lib_genera_divisione_monomi(
+                    selezionati, coefficiente_m=random.randint(1, 9)
+                )
+                self._operazioni_display.append(nodo)
+                self._vincolati[id(elemento)] = id(nodo)
+            else:
+                if not callable(_lib_genera_somma_selezionati):
+                    raise RuntimeError("Motore algebra non disponibile.")
+                bersagli = {monomio_alg.parti for monomio_alg in selezionati}
+                disponibili = sorted(
+                    {
+                        monomio_alg.parti
+                        for monomio_alg in (
+                            self.espressione.monomi
+                            if self.espressione is not None
+                            else selezionati
+                        )
+                    }
+                    | bersagli
+                )
+                dialogo_somma = DialogoGeneraSomma(disponibili, bersagli, self)
+                if dialogo_somma.exec() != QDialog.Accepted:
+                    return
+                selezioni = dialogo_somma.selezioni()
+                if not selezioni:
+                    return
+                generati = _lib_genera_somma_selezionati(
+                    selezionati,
+                    selezioni,
+                    esistenti=[],
+                    tipo_numero=self.tipo_numero,
+                    max_den=33,
+                )
+                self._sostituisci_elemento(
+                    elemento, [monomio_alg.a_nodo() for monomio_alg in generati]
+                )
+                self._vincolati[id(elemento)] = -1
+            self._mostra("Operazione locale applicata.")
+        except Exception as exc:
+            QMessageBox.warning(self, "Algebra", str(exc))
+
+    def _selezione_incompatibile(self, elemento: dict) -> bool:
+        """Vero se ``elemento`` è simile a uno dei monomi già selezionati."""
+        if not callable(_lib_valuta_polinomio):
+            return False
+        try:
+            nuovi = _lib_valuta_polinomio(elemento).termini
+        except Exception:
+            return True
+        for altro in self.vettore_corrente:
+            if id(altro) not in self._selezionati:
+                continue
+            try:
+                altri = _lib_valuta_polinomio(altro).termini
+            except Exception:
+                continue
+            for nuovo in nuovi:
+                for esistente in altri:
+                    if nuovo.simile(esistente):
+                        return True
+        return False
+
+    def _apri_operazione(self) -> None:
+        """Apre la scelta Divisione/Moltiplicazione sui monomi selezionati."""
+        try:
+            if not callable(_lib_valuta_polinomio):
+                raise RuntimeError("Valutatore algebrico non disponibile.")
+            # Se tutti i monomi selezionati sono vincolati (già usati in un'operazione),
+            # non permettere di avviare una nuova operazione.
+            tutti_vincolati = all(
+                id(self.vettore_corrente[i]) in self._vincolati
+                for i in range(len(self.vettore_corrente))
+                if id(self.vettore_corrente[i]) in self._selezionati
+            )
+            if tutti_vincolati and self._selezionati:
+                self.lbl_info.setText(
+                    "I monomi selezionati sono già stati usati in un'operazione."
+                )
+                return
+            selezionati = []
+            for elemento in self.vettore_corrente:
+                if id(elemento) in self._selezionati:
+                    selezionati.extend(_lib_valuta_polinomio(elemento).termini)
+            if not selezionati:
+                return
+            dialogo = DialogoOperazioneMonomi(selezionati, self)
+            if dialogo.exec() != QDialog.Accepted:
+                return
+            self._applica_operazione(dialogo.operazione(), dialogo.n_fattori())
+        except Exception as exc:
+            QMessageBox.warning(self, "Algebra", str(exc))
+
+    def _applica_operazione(self, operazione: str, n_fattori: int) -> None:
+        """Applica somma, divisione o moltiplicazione mantenendo invariato il totale.
+
+        ``vettore_reale`` e' la memoria passata alle librerie e al risolutore:
+        contiene l'espressione completa (monomi piani e, dopo un'operazione,
+        nodi prodotto/divisione che il risolutore riduce passo a passo).
+        ``vettore_corrente`` e' il livello 0 della GUI: solo i monomi piani di
+        ``vettore_reale``, ciascuno in una propria pillola. I due vettori sono
+        sempre coerenti: ``vettore_corrente`` e' derivato da ``vettore_reale``.
+        """
+        if not callable(_lib_MonomioAlgebrico):
+            raise RuntimeError("Motore algebra non disponibile.")
+        indici = [
+            indice
+            for indice, elemento in enumerate(self.vettore_corrente)
+            if id(elemento) in self._selezionati
+        ]
+        if not indici:
+            return
+        if not callable(_lib_valuta_polinomio):
+            raise RuntimeError("Valutatore algebrico non disponibile.")
+        selezionati = []
+        for indice in indici:
+            selezionati.extend(
+                _lib_valuta_polinomio(self.vettore_corrente[indice]).termini
+            )
+        if not selezionati:
+            return
+        # Termini dei monomi piani NON selezionati: restano liberi in memoria.
+        esistenti_termi = []
+        for indice, elemento in enumerate(self.vettore_corrente):
+            if indice in indici:
+                continue
+            esistenti_termi.extend(_lib_valuta_polinomio(elemento).termini)
+        if self.tipo_numero == "interi" and any(
+            monomio_alg.coefficiente.denominator != 1
+            for monomio_alg in selezionati
+        ):
+            raise ValueError(
+                "In modalità interi non si possono generare frazioni: "
+                "seleziona monomi con coefficienti interi."
+            )
+        if operazione == "somma":
+            if not callable(_lib_genera_somma_selezionati):
+                raise RuntimeError("Motore algebra non disponibile.")
+            bersagli = {monomio_alg.parti for monomio_alg in selezionati}
+            disponibili = sorted(
+                {
+                    monomio_alg.parti
+                    for monomio_alg in (
+                        self.espressione.monomi
+                        if self.espressione is not None
+                        else [*selezionati, *esistenti_termi]
+                    )
+                }
+                | bersagli
+            )
+            dialogo = DialogoGeneraSomma(disponibili, bersagli, self)
+            if dialogo.exec() != QDialog.Accepted:
+                return
+            selezioni = dialogo.selezioni()
+            if not selezioni:
+                return
+            # ``genera_somma_selezionati`` incorpora gia' gli esistenti nel
+            # risultato (valore totale conservato): sostituisce l'intera
+            # memoria con i monomi generati.
+            generati = _lib_genera_somma_selezionati(
+                selezionati,
+                selezioni,
+                esistenti=esistenti_termi,
+                tipo_numero=self.tipo_numero,
+                max_den=33,
+            )
+            self.vettore_reale = [
+                monomio_alg.a_nodo() for monomio_alg in generati
+            ]
+            self._ricava_corrente()
+            # Non puliamo _selezionati: le pillole mantengono il colore della
+            # selezione ma diventano non-cliccabili in quanto "vincolate".
+            for chiave in self._selezionati:
+                self._vincolati[chiave] = -1
+            self._aggiorna_pillola_unificata()
+            self._mostra("Somma applicata.")
+            return
+        if not (
+            callable(_lib_genera_divisione_monomi)
+            and callable(_lib_genera_moltiplicazione_inversa)
+        ):
+            raise RuntimeError("Motore algebra non disponibile.")
+        if operazione == "divisione":
+            nodo = _lib_genera_divisione_monomi(
+                selezionati, coefficiente_m=random.randint(1, 9)
+            )
+            # I monomi selezionati vengono consumati (vincolati) e sostituiti
+            # dal nodo di divisione a livello 1; la memoria conserva il valore.
+            nuovi_reale = [
+                elemento
+                for elemento in self.vettore_reale
+                if self._e_piano(elemento) and id(elemento) not in self._selezionati
+            ]
+            nuovi_reale.append(nodo)
+            self.vettore_reale = nuovi_reale
+            self._ricava_corrente()
+            # Non puliamo _selezionati: le pillole mantengono il colore della
+            # selezione ma diventano non-cliccabili in quanto "vincolate".
+            for chiave in self._selezionati:
+                self._vincolati[chiave] = id(nodo)
+            self._aggiorna_pillola_unificata()
+            self._mostra("Divisione applicata.")
+            return
+        # moltiplicazione
+        if not callable(_lib_genera_moltiplicazione_inversa):
+            raise RuntimeError("Motore algebra non disponibile.")
+        if len(indici) > 3:
+            raise ValueError(
+                "Massimo 3 monomi selezionabili per la moltiplicazione."
+            )
+        mappa_selezionati: dict[tuple, Fraction] = {}
+        for monomio_alg in selezionati:
+            mappa_selezionati[monomio_alg.parti] = (
+                mappa_selezionati.get(monomio_alg.parti, Fraction(0))
+                + monomio_alg.coefficiente
+            )
+        selezionati = [
+            _lib_MonomioAlgebrico(coefficiente, parti)
+            for parti, coefficiente in mappa_selezionati.items()
+            if coefficiente != 0
+        ]
+        if not selezionati:
+            return
+        # polinomio_totale = selezionati + esistenti: l'algoritmo genera un
+        # prodotto (livello 1) piu' gli esterni, conservando il valore totale.
+        polinomio_totale = [*selezionati, *esistenti_termi]
+        tipo_eff = (
+            "interi"
+            if all(m.coefficiente.denominator == 1 for m in polinomio_totale)
+            else "frazioni"
+        )
+        nodo, esterni = _lib_genera_moltiplicazione_inversa(
+            polinomio_totale, selezionati, tipo_numero=tipo_eff,
+        )
+        self.vettore_reale = [nodo] + [
+            monomio_alg.a_nodo() for monomio_alg in esterni
+        ]
+        self._ricava_corrente()
+        for chiave in self._selezionati:
+            self._vincolati[chiave] = id(nodo)
+        # Non puliamo _selezionati: le pillole mantengono il colore della
+        # selezione ma diventano non-cliccabili in quanto "vincolate".
+        self._aggiorna_pillola_unificata()
+        self._mostra("Moltiplicazione applicata.")
+
+    def _elimina_operazione(self, nodo_display: NodoTermine) -> None:
+        """Rimuove un passaggio dalla GUI e dal vettore reale."""
+        base = nodo_display.nodo_base
+        self._operazioni_display = [
+            operazione
+            for operazione in self._operazioni_display
+            if operazione is not base
+        ]
+        for chiave, operazione_id in list(self._vincolati.items()):
+            if operazione_id == id(base):
+                del self._vincolati[chiave]
+        try:
+            if not callable(_lib_valuta_polinomio):
+                raise RuntimeError("Valutatore algebrico non disponibile.")
+            quoziente = _lib_valuta_polinomio(base).normalizzato()
+        except Exception:
+            # Non eliminabile in sicurezza: meglio non alterare il totale.
+            return
+        nuovi = [monomio_alg.a_nodo() for monomio_alg in quoziente.termini] or [
+            {"tipo": "numero", "valore": 0}
+        ]
+        for indice, elemento in enumerate(self.vettore_reale):
+            if elemento is base:
+                self.vettore_reale[indice:indice + 1] = nuovi
+                break
+        self._ricava_corrente()
+        self._mostra("Passaggio eliminato.")
+
+    def _elimina_riga(self, _nodo: NodoTermine) -> None:
+        self.vettore_corrente = []
+        self.vettore_reale = []
+        self._operazioni_display = []
+        self._selezionati.clear()
+        self._vincolati.clear()
+        self._mostra("Espressione eliminata.")
+
+    def _rigenera_riga(self, nodo: NodoTermine) -> None:
+        try:
+            if not callable(_lib_MonomioAlgebrico):
+                raise RuntimeError("Motore algebra non disponibile.")
+            indice = next(
+                (
+                    i
+                    for i, elemento in enumerate(self.vettore_reale)
+                    if elemento is nodo.nodo_base
+                ),
+                None,
+            )
+            if indice is None:
+                self._genera()
+                return
+            monomio = _lib_MonomioAlgebrico.da_nodo(self.vettore_reale[indice])
+            coefficiente = Fraction(
+                _intero_random(-9, 9), random.choice([1, 2, 3, 4, 5, 6])
+            )
+            if coefficiente == 0:
+                coefficiente = Fraction(1)
+            self.vettore_reale[indice] = _lib_MonomioAlgebrico(
+                coefficiente, monomio.parti
+            ).a_nodo()
+            self._ricava_corrente()
+            self._mostra("Monomio rigenerato.")
+        except Exception as exc:
+            QMessageBox.warning(self, "Algebra", str(exc))
+
+
 class StudioEspressioniWidget(QWidget):
     """Widget riusabile: contiene lavagna, soluzioni e salvataggio VLIB.
 
@@ -2343,6 +4453,7 @@ class StudioEspressioniWidget(QWidget):
         self.radice: NodoTermine | None = None
         self.tipo_numero_corrente: str = "frazioni"
         self._contatore_colore: int = 0
+        self._modalita_bloccata: bool = False
 
         tabs = QTabWidget()
         tabs.setDocumentMode(True)
@@ -2386,16 +4497,25 @@ class StudioEspressioniWidget(QWidget):
         self.combo_tipo_avvio = QComboBox()
         self.combo_tipo_avvio.addItems(["frazioni", "interi"])
 
-        self.btn_genera_risultato = QPushButton("Genera radice (random)")
-        self.btn_genera_risultato.clicked.connect(self._genera_radice_random)
+        self.combo_modalita = QComboBox()
+        self.combo_modalita.addItems(["Aritmetica", "Algebra"])
+        self.combo_sottotipo_algebra = QComboBox()
+        self.combo_sottotipo_algebra.addItems(["Espressioni", "Equazioni"])
+        self.combo_sottotipo_algebra.hide()
 
-        self.btn_genera_esercizio = QPushButton("Apri Librerie & Salvataggio")
-        self.btn_genera_esercizio.clicked.connect(self._apri_sezione_salvataggio)
+        self.btn_genera_risultato = QPushButton("Prima generazione")
+        self.btn_genera_risultato.clicked.connect(self._prima_generazione)
 
         form_avvio.addRow("Tipo:", self.combo_tipo_avvio)
+        form_avvio.addRow("Modalità:", self.combo_modalita)
+        form_avvio.addRow("Algebra:", self.combo_sottotipo_algebra)
         form_avvio.addRow("", self.btn_genera_risultato)
-        form_avvio.addRow("", self.btn_genera_esercizio)
+        self.chk_blocca = QCheckBox("Blocca espressione")
+        form_avvio.addRow("", self.chk_blocca)
         lay_sx.addWidget(box_avvio)
+        self.chk_shuffle = QCheckBox("Shuffle generale")
+        self.chk_shuffle.setChecked(True)
+        lay_sx.addWidget(self.chk_shuffle)
         lay_sx.addStretch()
 
         splitter.addWidget(sx_widget)
@@ -2423,6 +4543,37 @@ class StudioEspressioniWidget(QWidget):
         self.vista_espressione_generale = VistaFormulaHtml(min_h=64, max_h=105, font_size=18, parent=self)
         lay_gen.addWidget(self.vista_espressione_generale)
         lay_dx.addWidget(box_gen, stretch=1)
+        self.box_gen = box_gen
+
+        box_test = QGroupBox("Testa equazione")
+        lay_test = QHBoxLayout(box_test)
+        lay_test.setContentsMargins(6, 3, 6, 3)
+        self.btn_testa = QPushButton("Testa equazione")
+        self.spin_test = QSpinBox()
+        self.spin_test.setRange(1, 1000)
+        self.spin_test.setValue(100)
+        self.spin_range_min = QSpinBox()
+        self.spin_range_min.setRange(-999, 0)
+        self.spin_range_min.setValue(-10)
+        self.spin_range_max = QSpinBox()
+        self.spin_range_max.setRange(0, 999)
+        self.spin_range_max.setValue(10)
+        self.lbl_test = QLabel("—")
+        lay_test.addWidget(self.btn_testa)
+        lay_test.addWidget(QLabel("Versioni:"))
+        lay_test.addWidget(self.spin_test)
+        lay_test.addWidget(QLabel("Range:"))
+        lay_test.addWidget(self.spin_range_min)
+        lay_test.addWidget(self.spin_range_max)
+        lay_test.addWidget(self.lbl_test)
+        lay_test.addStretch()
+        lay_dx.addWidget(box_test)
+        self.box_test = box_test
+
+        self.algebra_tab = AlgebraTab(self)
+        self.algebra_tab.imposta_shuffle(self.chk_shuffle.isChecked())
+        self.algebra_tab.hide()
+        lay_dx.addWidget(self.algebra_tab, stretch=3)
 
         splitter.addWidget(dx_widget)
         splitter.setSizes([240, 900])
@@ -2443,7 +4594,20 @@ class StudioEspressioniWidget(QWidget):
 
         self.tabs = tabs
         self.espressione_pronta.connect(self.pannello_soluzioni.carica_espressione)
+        self.algebra_tab.espressione_generata.connect(
+            self.pannello_soluzioni.carica_espressione_algebrica
+        )
         self.tipo_cambiato.connect(self.pannello_librerie.imposta_tipo_corrente)
+        self.combo_modalita.currentTextChanged.connect(self._cambia_modalita)
+        self.combo_sottotipo_algebra.currentTextChanged.connect(
+            self._cambia_sottotipo_algebra
+        )
+        self.combo_tipo_avvio.currentTextChanged.connect(
+            self.algebra_tab.imposta_tipo_numero
+        )
+        self.chk_blocca.stateChanged.connect(self._cambia_blocco)
+        self.btn_testa.clicked.connect(self._testa_equazione)
+        self.chk_shuffle.stateChanged.connect(self._cambia_shuffle)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -2492,6 +4656,9 @@ class StudioEspressioniWidget(QWidget):
 
     def _clic_su_termine(self, nodo: NodoTermine) -> None:
         try:
+            if self._modalita_bloccata:
+                self._alterna_eliminazione(nodo)
+                return
             dlg = DialogoOpzioniTermine(
                 valore_bersaglio=nodo.valore,
                 tipo_numero=self.tipo_numero_corrente,
@@ -2562,19 +4729,186 @@ class StudioEspressioniWidget(QWidget):
             self.vista_espressione_generale.imposta_contenuto("")
             return
 
-        self.lbl_risultato_alto.setText(f"Radice — Risultato: {self.radice.valore}")
         self.lavagna_albero.disegna_albero(self.radice)
 
         esp_completa = ricostruisci_espressione_completa(self.radice)
+        if (
+            esp_completa
+            and self.chk_shuffle.isChecked()
+            and callable(_lib_shuffle_matematico)
+        ):
+            esp_completa = _lib_shuffle_matematico(esp_completa)
         if esp_completa:
+            if self._modalita_bloccata:
+                totale = _calcola_totale_sicuro(esp_completa)
+                self.lbl_risultato_alto.setText(f"Radice — Risultato: {totale}")
+            else:
+                self.lbl_risultato_alto.setText(
+                    f"Radice — Risultato: {self.radice.valore}"
+                )
             mml = _mostra_espressione_sicura(esp_completa)
             self.vista_espressione_generale.imposta_contenuto(mml)
             self.espressione_pronta.emit(esp_completa)
+        elif self._modalita_bloccata:
+            # Tutti i termini del livello sono stati eliminati: il vettore è
+            # vuoto e l'espressione vale zero, ma le pillole restano in GUI.
+            self.lbl_risultato_alto.setText("Radice — Risultato: 0")
+            self.vista_espressione_generale.imposta_contenuto(
+                _mostra_espressione_sicura([{"tipo": "numero", "valore": 0}])
+            )
+            self.espressione_pronta.emit([])
 
     def _apri_sezione_salvataggio(self) -> None:
         self.pannello_librerie.set_studio_radice(self.radice)
         self.tipo_cambiato.emit(self.tipo_numero_corrente)
         self.tabs.setCurrentWidget(self.pannello_librerie)
+
+    def _cambia_modalita(self, modalita: str) -> None:
+        """Aritmetica = lavagna numerica; Algebra = pannello polinomiale."""
+        algebra = modalita == "Algebra"
+        self.combo_sottotipo_algebra.setVisible(algebra)
+        self.lbl_risultato_alto.setVisible(not algebra)
+        self.lavagna_albero.setVisible(not algebra)
+        self.box_gen.setVisible(not algebra)
+        self.box_test.setVisible(not algebra)
+        self.chk_blocca.setVisible(not algebra)
+        self.algebra_tab.setVisible(algebra)
+        if algebra:
+            self.algebra_tab.imposta_tipo_numero(self.combo_tipo_avvio.currentText())
+            self._cambia_sottotipo_algebra(
+                self.combo_sottotipo_algebra.currentText()
+            )
+
+    def _cambia_sottotipo_algebra(self, sottotipo: str) -> None:
+        self.algebra_tab.imposta_sottotipo(sottotipo)
+
+    def _prima_generazione(self) -> None:
+        """Unico ingresso: smista all'algebra o all'aritmetica secondo il selettore."""
+        if self.combo_modalita.currentText() == "Algebra":
+            self.algebra_tab._genera()
+        else:
+            self._genera_radice_random()
+
+    def _cambia_blocco(self, *_args: Any) -> None:
+        """Attiva/disattiva la modalità bloccata."""
+        self._modalita_bloccata = self.chk_blocca.isChecked()
+        self.btn_genera_risultato.setEnabled(not self._modalita_bloccata)
+        self.combo_modalita.setEnabled(not self._modalita_bloccata)
+        self.combo_tipo_avvio.setEnabled(not self._modalita_bloccata)
+        self.lavagna_albero.setToolTip(
+            "Modalità bloccata: clicca una pillola del livello più alto per eliminarla o ripristinarla."
+            if self._modalita_bloccata
+            else ""
+        )
+        if self.radice is not None:
+            self._ridisegna_lavagna()
+
+    def _cambia_shuffle(self, *_args: Any) -> None:
+        """Attiva/disattiva lo shuffle matematico della vista e del risolutore."""
+        self.algebra_tab.imposta_shuffle(self.chk_shuffle.isChecked())
+        if self.radice is not None:
+            self._ridisegna_lavagna()
+
+    def _nodi_livello_reale(self) -> list[NodoTermine]:
+        """Termini del livello reale più alto (non i livelli grafici annidati)."""
+        if self.radice is None:
+            return []
+        return list(self.radice.espansione) if self.radice.espansione else [self.radice]
+
+    def _alterna_eliminazione(self, nodo: NodoTermine) -> None:
+        if not any(figlio is nodo for figlio in self._nodi_livello_reale()):
+            QMessageBox.information(
+                self,
+                "Espressione bloccata",
+                "Si possono eliminare o ripristinare solo i termini del livello reale più alto.",
+            )
+            return
+        nodo.eliminato = not nodo.eliminato
+        self._ridisegna_lavagna()
+
+    def _verifica_range_svolgimento(
+        self, vettore: list[dict], limite_min: int, limite_max: int
+    ) -> None:
+        """Solleva ValueError se un passaggio esce dal range o vale zero."""
+        corrente = vettore
+        modalita = self.pannello_soluzioni.modalita_attiva()
+        for _ in range(300):
+            valore = Fraction(_calcola_totale_sicuro(corrente))
+            if valore == 0 or not (limite_min <= valore <= limite_max):
+                raise ValueError("Passaggio fuori range.")
+            nuovo = _esegui_passo_sicuro(
+                corrente,
+                per_priorita=(modalita == "livelli"),
+                gerarchico=(modalita == "gerarchico_ast"),
+            )
+            if nuovo == corrente:
+                return
+            corrente = nuovo
+        raise ValueError("Svolgimento non convergente.")
+
+    def _testa_equazione(self) -> None:
+        """Genera N versioni e misura la percentuale senza alcun rigetto."""
+        tentativi = self.spin_test.value()
+        limite_min = self.spin_range_min.value()
+        limite_max = self.spin_range_max.value()
+        if limite_min >= limite_max:
+            QMessageBox.warning(
+                self, "Testa equazione", "Il range minimo deve essere minore del massimo."
+            )
+            return
+        tipo = self.tipo_numero_corrente
+        max_den = getattr(self.pannello_librerie, "MAX_DEN_PREDEFINITO", 40)
+        schema = (
+            serializza_struttura_ast(self.radice)
+            if self.radice is not None
+            else None
+        )
+        successi = 0
+        for _ in range(tentativi):
+            try:
+                if schema is not None and callable(_lib_genera_espressione_da_struttura):
+                    vettore = _lib_genera_espressione_da_struttura(
+                        schema, tipo_numero=tipo, max_den=max_den
+                    )
+                elif callable(_lib_genera_espressione):
+                    vettore = _lib_genera_espressione(
+                        tipo_numero=tipo, max_den=max_den
+                    )
+                else:
+                    raise RuntimeError("Generatore non disponibile.")
+                self._verifica_range_svolgimento(vettore, limite_min, limite_max)
+                successi += 1
+            except Exception:
+                # Ogni rigetto interrompe la prova: si passa alla successiva.
+                continue
+        percentuale = 100.0 * successi / tentativi if tentativi else 0.0
+        self._aggiorna_percentuale(percentuale)
+
+    @staticmethod
+    def _colore_percentuale(percentuale: float) -> QColor:
+        """Gradiente rosso (0%) → giallo/arancio (50%) → verde (100%)."""
+        rosso = QColor(220, 38, 38)
+        arancio = QColor(245, 158, 11)
+        verde = QColor(22, 163, 74)
+        if percentuale <= 50.0:
+            t = max(0.0, percentuale) / 50.0
+            inizio, fine = rosso, arancio
+        else:
+            t = min(100.0, percentuale - 50.0) / 50.0
+            inizio, fine = arancio, verde
+        return QColor(
+            round(inizio.red() + (fine.red() - inizio.red()) * t),
+            round(inizio.green() + (fine.green() - inizio.green()) * t),
+            round(inizio.blue() + (fine.blue() - inizio.blue()) * t),
+        )
+
+    def _aggiorna_percentuale(self, percentuale: float) -> None:
+        colore = self._colore_percentuale(percentuale)
+        self.lbl_test.setText(f"{percentuale:.0f}%")
+        self.lbl_test.setStyleSheet(
+            f"color: rgb({colore.red()}, {colore.green()}, {colore.blue()}); "
+            "font-weight: bold; font-size: 14pt;"
+        )
 
 
 class StudioEspressioniWindow(QMainWindow):

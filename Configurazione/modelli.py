@@ -101,6 +101,31 @@ class ElementoComposizione:
 
 
 @dataclass
+class PersonalizzazioneVerifica:
+    """Esercizi ammessi per una singola verifica facilitata.
+
+    ``posizioni`` contiene gli id delle posizioni attive. ``alternative``
+    associa a ogni posizione le chiavi univoche degli esercizi ancora
+    selezionati: una posizione senza voce ammette tutti i candidati, così la
+    vecchia personalizzazione per sola posizione resta valida.
+    """
+
+    posizioni: set[int] = field(default_factory=set)
+    alternative: dict[int, set[str]] = field(default_factory=dict)
+    # Quantità ridotta per singola posizione, solo in questa verifica.
+    quantita: dict[int, int] = field(default_factory=dict)
+
+    def ammette(self, id_posizione: int, esercizio: InfoEsercizio) -> bool:
+        chiavi = self.alternative.get(id_posizione)
+        return chiavi is None or esercizio.chiave_univoca in chiavi
+
+    def estrazioni(self, id_posizione: int, predefinite: int) -> int:
+        """Quantità scelta per la posizione, mai superiore a quella normale."""
+        scelta = int(self.quantita.get(id_posizione, predefinite))
+        return max(1, min(scelta, max(1, int(predefinite))))
+
+
+@dataclass
 class DatoEsercizioGenerato:
     """Rappresenta l'esito della generazione di un singolo esercizio per una verifica."""
     id_esercizio: str

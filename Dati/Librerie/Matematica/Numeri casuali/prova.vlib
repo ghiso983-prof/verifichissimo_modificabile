@@ -57,7 +57,7 @@ def genera(dati):
             break
         corrente = nuovo
         passaggi.append('<p>' + mostra_espressione(corrente) + '</p>')
-    testo = '<p>Calcola: ' + mostra_espressione(vettore) + '</p>'
+    testo = mostra_espressione(vettore)
     soluzione = ''.join(passaggi) + '<p>Risultato: ' + mat(riga(mn(risultato))) + '</p>'
     return [testo, soluzione, str(risultato)]
 FINE CODICE

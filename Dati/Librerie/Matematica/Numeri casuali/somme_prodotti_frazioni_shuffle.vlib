@@ -34,7 +34,7 @@ def genera(dati):
     if dati["mescola"]:
         vettore = shuffle_espressione(vettore)
     risultato = calcolo_totale(vettore)
-    testo = "<p>Calcola: " + mostra_espressione(vettore) + "</p>"
+    testo = mostra_espressione(vettore)
     soluzione = "<p>Risultato: " + mat(riga(mn(risultato))) + "</p>"
     return [testo, soluzione, str(risultato)]
 FINE CODICE
@@ -57,7 +57,7 @@ def genera(dati):
     if dati["mescola"]:
         vettore = shuffle_espressione(vettore)
     risultato = calcolo_totale(vettore)
-    testo = "<p>Calcola: " + mostra_espressione(vettore) + "</p>"
+    testo = mostra_espressione(vettore)
     passo_fn = solutore_svolgimento(dati.get("modalita", "livelli"))
     corrente = vettore
     passaggi = ["<p>" + mostra_espressione(corrente) + "</p>"]
@@ -97,7 +97,7 @@ def genera(dati):
     if dati["mescola"]:
         vettore = shuffle_espressione(vettore)
     risultato = calcolo_totale(vettore)
-    testo = "<p>Calcola: " + mostra_espressione(vettore) + "</p>"
+    testo = mostra_espressione(vettore)
     passo_fn = solutore_svolgimento(dati.get("modalita", "livelli"))
     corrente = vettore
     passaggi = ["<p>" + mostra_espressione(corrente) + "</p>"]
@@ -136,7 +136,7 @@ def genera(dati):
     if dati["mescola"]:
         vettore = shuffle_espressione(vettore)
     risultato = calcolo_totale(vettore)
-    testo = "<p>Calcola: " + mostra_espressione(vettore) + "</p>"
+    testo = mostra_espressione(vettore)
     soluzione = "<p>Risultato: " + mat(riga(mn(risultato))) + "</p>"
     return [testo, soluzione, str(risultato)]
 FINE CODICE
@@ -159,7 +159,7 @@ def genera(dati):
     if dati["mescola"]:
         vettore = shuffle_espressione(vettore)
     risultato = calcolo_totale(vettore)
-    testo = "<p>Calcola: " + mostra_espressione(vettore) + "</p>"
+    testo = mostra_espressione(vettore)
     passo_fn = solutore_svolgimento(dati.get("modalita", "livelli"))
     corrente = vettore
     passaggi = ["<p>" + mostra_espressione(corrente) + "</p>"]
@@ -199,7 +199,7 @@ def genera(dati):
     if dati["mescola"]:
         vettore = shuffle_espressione(vettore)
     risultato = calcolo_totale(vettore)
-    testo = "<p>Calcola: " + mostra_espressione(vettore) + "</p>"
+    testo = mostra_espressione(vettore)
     passo_fn = solutore_svolgimento(dati.get("modalita", "livelli"))
     corrente = vettore
     passaggi = ["<p>" + mostra_espressione(corrente) + "</p>"]
@@ -260,7 +260,7 @@ def genera(dati):
         if dati.get('mescola'):
             vettore = shuffle_espressione(vettore)
     risultato = calcolo_totale(vettore)
-    testo = '<p>Calcola: ' + mostra_espressione(vettore) + '</p>'
+    testo = mostra_espressione(vettore)
     modalita = dati.get('modalita', 'livelli')
     if modalita == 'totale':
         soluzione = '<p>Risultato: ' + mat(riga(mn(risultato))) + '</p>'
@@ -321,7 +321,7 @@ def genera(dati):
         if dati.get('mescola'):
             vettore = shuffle_espressione(vettore)
     risultato = calcolo_totale(vettore)
-    testo = '<p>Calcola: ' + mostra_espressione(vettore) + '</p>'
+    testo = mostra_espressione(vettore)
     modalita = dati.get('modalita', 'livelli')
     if modalita == 'totale':
         soluzione = '<p>Risultato: ' + mat(riga(mn(risultato))) + '</p>'

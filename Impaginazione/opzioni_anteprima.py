@@ -151,9 +151,9 @@ _SCRIPT_ADATTAMENTO = """
 def _css_numerazione() -> str:
     """Riga esercizio unica e numero mai separato dal quesito.
 
-    Le spaziature qui definite sono interne agli esercizi (4-16px) e non
+    Le spaziature qui definite sono interne agli esercizi (16px) e non
     vengono mai modificate dal selettore "Spaziatura minima tra verifiche",
-    che agisce esclusivamente sulle schede verifica.
+    che agisce esclusivamente tra una verifica e la successiva.
     """
     return (
         "<style id='opzioni-numerazione'>"
@@ -162,20 +162,11 @@ def _css_numerazione() -> str:
         "justify-content:space-between !important;"
         "align-items:baseline !important;width:100% !important;gap:12px;}"
         ".es-testo{flex:1 1 auto;min-width:0;}"
-        # Regola: testo inline dentro p, per evitare tag nuove righe
-        ".es-testo p,.testo-esercizio p,.es-riga p{display:inline !important;"
-        "margin:0 !important;padding:0 !important;}"
-        ".es-testo>p{display:inline;margin:0;}"
-        ".es-testo>p+p::before{content:' ';}"
         ".es-punteggio{white-space:nowrap;margin-left:10px;}"
-        ".testo-esercizio>p,.testo-soluzione>p{display:inline;margin:0;}"
-        ".testo-esercizio>p+p::before,.testo-soluzione>p+p::before{content:' ';}"
         # Spaziatura fissa tra esercizi (interna alla verifica): 16px.
         ".es-blocco,.es-riga-testo,.esercizio-anteprima{break-inside:avoid;"
         "page-break-inside:avoid;margin-bottom:16px;}"
-        # Elementi interni all'esercizio: margini ridotti standard.
         ".es-testo,.es-punteggio{margin-bottom:0 !important;}"
-        ".es-testo p,.es-riga p{margin-bottom:4px !important;}"
         "</style>"
     )
 
@@ -241,12 +232,21 @@ def _numeri_non_spezzabili(codice: str) -> str:
 
 
 _BLOCCO_ESERCIZIO = re.compile(
-    r"<div class='es-riga-testo'>.*?</br></div>\s*", re.S
+    r"<div class='(?:es-blocco\s+)?es-riga-testo'>.*?</div>\s*", re.S
 )
 
 
 def _raggruppa_esercizi(codice: str) -> str:
     """Racchiude le righe consecutive in una griglia per le due colonne."""
+    if "paginazione-dom-reale" in codice:
+        # La paginazione unificata gestisce direttamente il layout a 2 colonne
+        # prima della misurazione DOM su larghezza utile fissa (es. 180mm).
+        return re.sub(
+            r"<body\b([^>]*)>",
+            r"<body\1 data-impaginazione='ottimizzata'>",
+            codice,
+            count=1,
+        )
     modello = re.compile(rf"(?:{_BLOCCO_ESERCIZIO.pattern})+")
 
     def sostituisci(match: re.Match[str]) -> str:

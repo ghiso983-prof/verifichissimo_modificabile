@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Sequence
 
 from Configurazione.modelli import ElementoComposizione, InfoEsercizio
@@ -195,20 +195,62 @@ def pianifica_verifiche_livelli(
     return risultato
 
 
+def _gruppo_con_alternative(
+    gruppo: GruppoLivello,
+    chiavi_ammesse: set[str] | None,
+) -> GruppoLivello:
+    """Copia il gruppo limitando gli esercizi alle alternative selezionate."""
+    if chiavi_ammesse is None:
+        return gruppo
+    return replace(
+        gruppo,
+        esercizi_verdi=tuple(
+            esercizio for esercizio in gruppo.esercizi_verdi
+            if esercizio.chiave_univoca in chiavi_ammesse
+        ),
+    )
+
+
 def pianifica_verifiche_livelli_per_assegnazioni(
     gruppi: Sequence[GruppoLivello],
     posizioni_per_verifica: Sequence[set[int] | None],
     seed: int | None = None,
+    alternative_per_verifica: Sequence[dict[int, set[str]] | None] | None = None,
+    quantita_per_verifica: Sequence[dict[int, int] | None] | None = None,
 ) -> list[Pianificazione]:
     """Costruisce un vettore nuovo per ogni assegnazione.
 
     ``posizioni_per_verifica`` contiene, per ciascuna verifica, le posizioni
-    ammesse (``None`` significa tutte). La traccia delle combinazioni è
-    condivisa tra tutte le verifiche, anche quando usano posizioni diverse.
+    ammesse (``None`` significa tutte). ``alternative_per_verifica`` limita,
+    per ogni posizione, le chiavi univoche degli esercizi generabili.
+    ``quantita_per_verifica`` riduce il numero di esercizi estratti da una
+    posizione solo per quella verifica, mai oltre la quantità normale. La
+    traccia delle combinazioni è condivisa tra tutte le verifiche, anche quando
+    usano posizioni diverse.
     """
     numero_verifiche = len(posizioni_per_verifica)
     if numero_verifiche < 1:
         return []
+    filtri = (
+        [None] * numero_verifiche
+        if alternative_per_verifica is None
+        else list(alternative_per_verifica)
+    )
+    if len(filtri) != numero_verifiche:
+        raise ValueError(
+            "Il numero di filtri sulle alternative non corrisponde al numero "
+            "di verifiche da pianificare."
+        )
+    filtri_quantita = (
+        [None] * numero_verifiche
+        if quantita_per_verifica is None
+        else list(quantita_per_verifica)
+    )
+    if len(filtri_quantita) != numero_verifiche:
+        raise ValueError(
+            "Il numero di filtri sulla quantità non corrisponde al numero "
+            "di verifiche da pianificare."
+        )
 
     gruppi_lista = list(gruppi)
     valida_gruppi(gruppi_lista)
@@ -218,11 +260,26 @@ def pianifica_verifiche_livelli_per_assegnazioni(
     sottoinsiemi: list[tuple[list[GruppoLivello], list[ElementoComposizione]]] = []
     disponibili = 0
     for indice, ammesse in enumerate(posizioni_per_verifica, start=1):
-        selezionati = [
-            (gruppo, elemento)
-            for posizione, (gruppo, elemento) in enumerate(coppie, start=1)
-            if ammesse is None or posizione in ammesse
-        ]
+        filtro = filtri[indice - 1] or {}
+        filtro_quantita = filtri_quantita[indice - 1] or {}
+        selezionati = []
+        for posizione, (gruppo, elemento) in enumerate(coppie, start=1):
+            if ammesse is not None and posizione not in ammesse:
+                continue
+            gruppo_filtrato = _gruppo_con_alternative(
+                gruppo, filtro.get(posizione)
+            )
+            if not gruppo_filtrato.esercizi_verdi:
+                continue
+            ridotta = filtro_quantita.get(posizione)
+            if ridotta is not None:
+                gruppo_filtrato = replace(
+                    gruppo_filtrato,
+                    quantita=max(
+                        1, min(int(ridotta), gruppo_filtrato.quantita)
+                    ),
+                )
+            selezionati.append((gruppo_filtrato, elemento))
         if not selezionati:
             raise ValueError(
                 f"La verifica {indice} non ha posizioni attive disponibili."

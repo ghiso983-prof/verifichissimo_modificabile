@@ -29,10 +29,13 @@ from typing import Any
 from .calcoli import (
     _copia_elemento,
     _numero_esatto,
+    divisione,
     gruppo,
     monomio,
     numero,
     polinomio,
+    potenza,
+    segnato,
     valore_elemento,
 )
 from .visualizzazione import mostra_espressione
@@ -53,6 +56,12 @@ def _nega_elemento(x: dict) -> dict:
         n["segno"] = -int(n.get("segno", 1))
     elif tipo == "prodotto" and n["fattori"]:
         n["fattori"][0] = _nega_elemento(n["fattori"][0])
+    elif tipo == "divisione":
+        n["dividendo"] = _nega_elemento(n["dividendo"])
+    elif tipo == "potenza":
+        n = segnato(-1, n)
+    elif tipo == "segnato":
+        n["segno"] = -int(n.get("segno", 1))
     elif tipo == "gruppo":
         n["segno"] = -int(n.get("segno", 1))
     return n
@@ -325,7 +334,11 @@ def _marca_opposti_priorita(v: list[dict],
 
 def _risolvi_prodotti_priorita(v: list[dict],
                               tutte: bool) -> tuple[list[dict], bool]:
-    """Risolve un prodotto oppure tutti i prodotti della riga."""
+    """Risolve un prodotto/divisione oppure tutti quelli della riga.
+
+    Prodotto e divisione hanno la stessa priorità algebrica. La divisione è
+    sempre risolta in ordine: prima il dividendo, poi il divisore.
+    """
     nuovo: list[dict] = []
     cambiato = False
     indice = 0
@@ -335,6 +348,14 @@ def _risolvi_prodotti_priorita(v: list[dict],
             # Riduzione progressiva: una sola moltiplicazione per passaggio,
             # anche quando il prodotto contiene fattori annidati.
             nuovo.append(_prossimo_passo_prodotto(x))
+            cambiato = True
+            indice += 1
+            if not tutte:
+                nuovo.extend(_copia_elemento(y) for y in v[indice:])
+                return _normalizza_vuoti(nuovo), True
+            continue
+        if x.get("tipo") == "divisione":
+            nuovo.append(_prossimo_passo_divisione(x))
             cambiato = True
             indice += 1
             if not tutte:
@@ -360,6 +381,133 @@ def _risolvi_prodotti_priorita(v: list[dict],
     if cambiato:
         nuovo = _normalizza_vuoti(nuovo)
     return nuovo, cambiato
+
+
+def _riduci_operando_operazione(nodo: dict) -> dict | None:
+    """Riduce di un passo un operando composto (prodotto, divisione, gruppo)."""
+    tipo = nodo.get("tipo")
+    if tipo == "prodotto":
+        return _prossimo_passo_prodotto(nodo)
+    if tipo == "divisione":
+        return _prossimo_passo_divisione(nodo)
+    if tipo == "gruppo":
+        interno = nodo.get("elementi", [])
+        passo = _passo([_copia_elemento(x) for x in interno], tutte=False)
+        if passo != interno:
+            return {**nodo, "elementi": passo}
+    return None
+
+
+def _prossimo_passo_divisione(nodo: dict) -> dict:
+    """Riduce una divisione di un passo rispettando l'ordine degli operandi.
+
+    Il dividendo viene ridotto prima del divisore: la divisione non è
+    commutativa. Quando entrambi gli operandi sono ridotti al valore numerico
+    il nodo diventa il numero esatto del quoziente.
+    """
+    dividendo = _copia_elemento(nodo.get("dividendo", numero(1)))
+    divisore = _copia_elemento(nodo.get("divisore", numero(1)))
+
+    ridotto = _riduci_operando_operazione(dividendo)
+    if ridotto is not None:
+        return {"tipo": "divisione", "dividendo": ridotto, "divisore": divisore}
+
+    ridotto = _riduci_operando_operazione(divisore)
+    if ridotto is not None:
+        return {"tipo": "divisione", "dividendo": dividendo, "divisore": ridotto}
+
+    return _nodo_numerico(
+        valore_elemento(
+            {"tipo": "divisione", "dividendo": dividendo, "divisore": divisore}
+        )
+    )
+
+
+def _prossimo_passo_segnato(nodo: dict) -> dict:
+    """Riduce un nodo ``segnato``: prima il contenuto, poi il segno."""
+    elemento = _copia_elemento(nodo.get("elemento", numero(1)))
+    segno = int(nodo.get("segno", 1))
+    ridotto = _riduci_potenza_in_nodo(elemento)
+    if ridotto is not None and ridotto != elemento:
+        return segnato(segno, ridotto)
+    if elemento.get("tipo") in ("numero", "frac"):
+        return _nodo_numerico(valore_elemento(nodo))
+    return nodo
+
+
+def _prossimo_passo_potenza(nodo: dict) -> dict:
+    """Riduce una potenza di un passo: prima la base, poi il valore esatto."""
+    base = _copia_elemento(nodo.get("base", numero(1)))
+    esponente = int(nodo.get("esponente", 1))
+    ridotto = _riduci_potenza_in_nodo(base)
+    if ridotto is not None and ridotto != base:
+        return {"tipo": "potenza", "base": ridotto, "esponente": esponente}
+    return _nodo_numerico(
+        valore_elemento(
+            {"tipo": "potenza", "base": base, "esponente": esponente}
+        )
+    )
+
+
+def _riduci_potenza_in_nodo(nodo: dict) -> dict | None:
+    """Riduce la prima potenza/segnato contenuta in ``nodo``, se presente."""
+    tipo = nodo.get("tipo")
+    if tipo == "potenza":
+        return _prossimo_passo_potenza(nodo)
+    if tipo == "segnato":
+        elemento = nodo.get("elemento", {})
+        ridotto = _riduci_potenza_in_nodo(elemento)
+        if ridotto is not None and ridotto != elemento:
+            return segnato(int(nodo.get("segno", 1)), ridotto)
+        if elemento.get("tipo") in ("numero", "frac"):
+            return _nodo_numerico(valore_elemento(nodo))
+        return None
+    if tipo == "gruppo":
+        interno, modificato = _risolvi_potenze_priorita(
+            list(nodo.get("elementi", [])), tutte=False
+        )
+        if modificato:
+            return {**nodo, "elementi": interno}
+        return None
+    if tipo == "prodotto":
+        fattori = list(nodo.get("fattori", []))
+        for indice, fattore in enumerate(fattori):
+            ridotto = _riduci_potenza_in_nodo(fattore)
+            if ridotto is not None and ridotto != fattore:
+                fattori[indice] = ridotto
+                return {"tipo": "prodotto", "fattori": fattori}
+        return None
+    if tipo == "divisione":
+        dividendo = nodo.get("dividendo", numero(1))
+        divisore = nodo.get("divisore", numero(1))
+        ridotto = _riduci_potenza_in_nodo(dividendo)
+        if ridotto is not None and ridotto != dividendo:
+            return divisione(ridotto, divisore)
+        ridotto = _riduci_potenza_in_nodo(divisore)
+        if ridotto is not None and ridotto != divisore:
+            return divisione(dividendo, ridotto)
+    return None
+
+
+def _risolvi_potenze_priorita(
+    v: list[dict], tutte: bool
+) -> tuple[list[dict], bool]:
+    """Risolve una potenza oppure tutte le potenze della riga."""
+    copia = [_copia_elemento(x) for x in v]
+    cambiato = False
+    while True:
+        trovato = False
+        for indice, elemento in enumerate(copia):
+            ridotto = _riduci_potenza_in_nodo(elemento)
+            if ridotto is None or ridotto == elemento:
+                continue
+            copia[indice] = ridotto
+            cambiato = True
+            trovato = True
+            break
+        if not trovato or not tutte:
+            break
+    return copia, cambiato
 
 
 # ---------------------------------------------------------------------------
@@ -542,6 +690,19 @@ def da_dizionario_a_nodo(elemento: dict) -> Any:
         if len(fattori) == 1:
             return fattori[0]
         return Operazione("*", tuple(fattori))
+    if tipo == "divisione":
+        dividendo = da_dizionario_a_nodo(elemento.get("dividendo", numero(1)))
+        divisore = da_dizionario_a_nodo(elemento.get("divisore", numero(1)))
+        return Operazione("/", (dividendo, divisore))
+    if tipo == "potenza":
+        base = da_dizionario_a_nodo(elemento.get("base", numero(1)))
+        esponente = int(elemento.get("esponente", 1))
+        return Operazione("^", (base, Numero(esponente)))
+    if tipo == "segnato":
+        interno = da_dizionario_a_nodo(elemento.get("elemento", numero(1)))
+        if int(elemento.get("segno", 1)) < 0:
+            return Operazione("-", (interno,), unario=True)
+        return interno
     raise ValueError("Tipo di elemento non convertibile in AST Motore: " + str(tipo))
 
 
@@ -703,6 +864,17 @@ def _nega_termine(x: dict) -> dict:
         if fattori:
             fattori[0] = _nega_termine(fattori[0])
         return {"tipo": "prodotto", "fattori": fattori}
+    if tipo == "divisione":
+        return divisione(
+            _nega_termine(x.get("dividendo", numero(1))),
+            x.get("divisore", numero(1)),
+        )
+    if tipo == "potenza":
+        return segnato(-1, x)
+    if tipo == "segnato":
+        copia = _copia_elemento(x)
+        copia["segno"] = -int(copia.get("segno", 1))
+        return copia
     return _copia_elemento(x)
 
 
@@ -787,6 +959,10 @@ def _termini_somma(x: dict) -> list[dict] | None:
     if tipo == "prodotto":
         termine = _moltiplica_semplici(x.get("fattori", []))
         return [termine] if termine is not None else None
+    if tipo == "divisione":
+        return [_copia_elemento(x)]
+    if tipo in ("potenza", "segnato"):
+        return [_copia_elemento(x)]
     return None
 
 
@@ -853,6 +1029,15 @@ def _passo_elemento(x: dict) -> tuple[dict, bool]:
         if cambiato:
             return {**x, "fattori": nuovi}, True
         return x, False
+    if tipo == "divisione":
+        nuovo = _prossimo_passo_divisione(x)
+        return nuovo, nuovo != x
+    if tipo == "potenza":
+        nuovo = _prossimo_passo_potenza(x)
+        return nuovo, nuovo != x
+    if tipo == "segnato":
+        nuovo = _prossimo_passo_segnato(x)
+        return nuovo, nuovo != x
     return x, False
 
 
@@ -995,6 +1180,9 @@ def _passo(v: list[dict], tutte: bool) -> list[dict]:
     nuovo, cambiato = _marca_opposti_priorita(nuovo, tutte)
     if cambiato:
         return _normalizza_vuoti(nuovo)
+    nuovo, cambiato = _risolvi_potenze_priorita(nuovo, tutte)
+    if cambiato:
+        return _normalizza_vuoti(nuovo)
     nuovo, cambiato = _risolvi_prodotti_priorita(nuovo, tutte)
     if cambiato:
         return _normalizza_vuoti(nuovo)
@@ -1088,6 +1276,12 @@ def _sottoespressioni(nodi: list[dict], profondita: int = 1):
         elif tipo == "prodotto":
             yield profondita, nodi, indice, nodo
             yield from _sottoespressioni(nodo.get("fattori", []), profondita + 1)
+        elif tipo == "divisione":
+            # La divisione è binaria e ordinata: la riduzione interna è gestita
+            # da _prossimo_passo_divisione (prima dividendo, poi divisore).
+            yield profondita, nodi, indice, nodo
+        elif tipo in ("potenza", "segnato"):
+            yield profondita, nodi, indice, nodo
 
 
 def _trova_sottoespressione_piu_profonda(
@@ -1116,6 +1310,14 @@ def _prossimo_passo_prodotto(nodo: dict) -> dict:
         if tipo == "prodotto":
             fattori[indice] = _prossimo_passo_prodotto(fattore)
             return {"tipo": "prodotto", "fattori": fattori}
+        if tipo == "divisione":
+            fattori[indice] = _prossimo_passo_divisione(fattore)
+            return {"tipo": "prodotto", "fattori": fattori}
+        if tipo in ("potenza", "segnato"):
+            ridotto = _riduci_potenza_in_nodo(fattore)
+            if ridotto is not None and ridotto != fattore:
+                fattori[indice] = ridotto
+                return {"tipo": "prodotto", "fattori": fattori}
         if tipo == "gruppo":
             interno, modificato = _risolvi_prodotti_priorita(
                 fattore.get("elementi", []), tutte=False
@@ -1164,6 +1366,12 @@ def svolgimento_gerarchico_ast(v: list[dict]) -> list[dict]:
         _profondita, contenitore, indice, nodo = trovato
         if nodo.get("tipo") == "prodotto":
             contenitore[indice] = _prossimo_passo_prodotto(nodo)
+        elif nodo.get("tipo") == "divisione":
+            contenitore[indice] = _prossimo_passo_divisione(nodo)
+        elif nodo.get("tipo") == "potenza":
+            contenitore[indice] = _prossimo_passo_potenza(nodo)
+        elif nodo.get("tipo") == "segnato":
+            contenitore[indice] = _prossimo_passo_segnato(nodo)
         else:
             contenitore[indice] = _nodo_numerico(valore_elemento(nodo))
         return _normalizza_vuoti(corrente)

@@ -128,33 +128,13 @@
              <widget class="QComboBox" name="livello" />
             </item>
             <item row="3" column="0">
-             <widget class="QLabel" name="label_quantita">
-              <property name="text">
-               <string>Numero di esercizi</string>
-              </property>
-             </widget>
-            </item>
-            <item row="3" column="1">
-             <widget class="QSpinBox" name="quantita">
-              <property name="minimum">
-               <number>1</number>
-              </property>
-              <property name="maximum">
-               <number>1000</number>
-              </property>
-              <property name="value">
-               <number>1</number>
-              </property>
-             </widget>
-            </item>
-            <item row="4" column="0">
              <widget class="QLabel" name="label_aggiungi">
               <property name="text">
                <string />
               </property>
              </widget>
             </item>
-            <item row="4" column="1">
+            <item row="3" column="1">
              <widget class="QPushButton" name="aggiungi">
               <property name="text">
                <string>Aggiungi alla lista</string>

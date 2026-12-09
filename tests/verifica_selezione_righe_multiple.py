@@ -54,7 +54,7 @@ def nodo(base: dict, *, profondita: int = 1, valore=None,
 
 
 def testi_token(token) -> list[tuple[str, str]]:
-    return [(tipo, testo) for tipo, testo, _nodo in token]
+    return [(t.tipo, t.testo) for t in token]
 
 
 # Riga Lv2: [a, prodotto(b * c), d]

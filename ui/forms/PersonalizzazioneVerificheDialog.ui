@@ -22,7 +22,7 @@
          <property name="frameShadow"><number>16</number></property>
          <property name="lineWidth"><number>1</number></property>
          <property name="midLineWidth"><number>0</number></property>
-         <property name="text"><string>Toglie la spunta alle posizioni da escludere dalla singola verifica. Le scelte sono indipendenti e non modificano la verifica ordinaria.</string></property>
+         <property name="text"><string>Attiva o disattiva l'intero livello per ciascuna verifica facilitata. Le scelte sono indipendenti e non modificano la verifica ordinaria.</string></property>
          <property name="textFormat"><enum>Qt::AutoText</enum></property>
          <property name="scaledContents"><bool>false</bool></property>
          <property name="alignment"><number>129</number></property>

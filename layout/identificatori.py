@@ -11,7 +11,6 @@ ID_PAGINE = (
     "gestisci_classi",
     "gestisci_misure",
     "librerie_ia",
-    "modifica_generale",
 )
 
 VOCI_PAGINE = (
@@ -23,7 +22,6 @@ VOCI_PAGINE = (
     "Gestisci classi",
     "Gestisci misure",
     "Librerie / IA",
-    "Modifica generale",
 )
 
 # La pagina classi è l'unica, nel programma originale, senza QScrollArea.

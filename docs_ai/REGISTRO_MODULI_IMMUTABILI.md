@@ -131,7 +131,7 @@ Ogni componente usa esclusivamente il proprio modello dati; le strutture non si 
 
 4. MOTORI GRAFICI SVG:
    - `Grafica/`: UNICO modulo integrato per figure SVG nelle verifiche (fisica e matematica).
-   - `editor_grafico_parametrico/`: modulo CAD 2D autonomo ed ESCLUSO dal merge. Vietato importarlo nel core.
+   - Gli editor grafici autonomi (`editor_grafico/`, `editor_grafico_parametrico/`) sono stati rimossi dal progetto il 2026-12-07 (backup esterno). Non vanno reimportati nel core.
 
 5. MODALITÀ DI SVOLGIMENTO NEI FILE .VLIB:
    - `modalita = "passo"`: invoca `svolgimento_passo_passo` (singola operazione atomica).

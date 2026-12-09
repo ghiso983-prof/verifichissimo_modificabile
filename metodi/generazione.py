@@ -10,12 +10,15 @@ from fractions import Fraction
 from .calcoli import (
     _copia_elemento,
     calcolo_totale,
+    divisione,
     frazione_nodo,
     gruppo,
     monomio,
     numero,
     polinomio,
+    potenza,
     prodotto,
+    segnato,
     valore_elemento,
 )
 from .visualizzazione import mn, mat, riga, mostra_espressione
@@ -26,16 +29,53 @@ from .visualizzazione import mn, mat, riga, mostra_espressione
 PRIMI_DENOMINATORI = (2, 3, 5, 7)
 
 
-def denominatori_ammessi(max_den: int = 60) -> list[int]:
+def primi_fattori(valore: int) -> tuple[int, ...]:
+    """Restituisce i fattori primi distinti di un intero, in ordine crescente.
+
+    Parametri:
+        valore: int - Numero di cui scomporre il valore assoluto.
+
+    Restituisce:
+        tuple[int, ...] - Primi distinti; vuota per ``1``.
+
+    Esempio:
+        primi_fattori(30) restituisce (2, 3, 5)
+    """
+    if isinstance(valore, bool) or not isinstance(valore, int):
+        raise ValueError("primi_fattori richiede un intero.")
+    n = abs(valore)
+    primi: list[int] = []
+    divisore = 2
+    while divisore * divisore <= n:
+        if n % divisore == 0:
+            primi.append(divisore)
+            while n % divisore == 0:
+                n //= divisore
+        divisore += 1 if divisore == 2 else 2
+    if n > 1:
+        primi.append(n)
+    return tuple(primi)
+
+
+def denominatori_ammessi(max_den: int = 60,
+                         primi_consentiti: tuple[int, ...] | None = None) -> list[int]:
     """Restituisce i denominatori generabili entro il limite indicato.
 
-    I denominatori sono potenze di un primo oppure prodotti di due primi
+    Senza ``primi_consentiti`` il comportamento storico è invariato: i
+    denominatori sono potenze di un primo oppure prodotti di due primi
     distinti, costruiti sui primi di base ``2, 3, 5, 7``. Il valore ``1`` non
     compare: le frazioni generate restano frazioni proprie o improprie, non
     interi camuffati.
 
+    Con ``primi_consentiti`` (usato dalla somma contestuale) il denominatore
+    può essere qualsiasi numero i cui fattori primi appartengano all'insieme
+    indicato. Partendo da ``1/10`` si ottengono quindi 2, 4, 5, 8, 10, 16, 20,
+    25... mentre 3, 6, 15 e 30 restano esclusi.
+
     Parametri:
         max_den: int - Denominatore massimo consentito.
+        primi_consentiti: tuple[int, ...] | None - Primi ammessi nel
+            denominatore; ``None`` conserva la regola storica.
 
     Restituisce:
         list[int] - Denominatori ammessi, ordinati e senza duplicati.
@@ -46,29 +86,41 @@ def denominatori_ammessi(max_den: int = 60) -> list[int]:
     if isinstance(max_den, bool) or not isinstance(max_den, int) or max_den <= 0:
         raise ValueError("max_den deve essere un intero positivo.")
     candidati: set[int] = set()
-    for primo in PRIMI_DENOMINATORI:
-        potenza = primo
-        while potenza <= max_den:
-            candidati.add(potenza)
-            potenza *= primo
-    for indice, primo in enumerate(PRIMI_DENOMINATORI):
-        for secondo in PRIMI_DENOMINATORI[indice + 1:]:
-            prodotto_primi = primo * secondo
-            if prodotto_primi <= max_den:
-                candidati.add(prodotto_primi)
+    if primi_consentiti is None:
+        for primo in PRIMI_DENOMINATORI:
+            potenza = primo
+            while potenza <= max_den:
+                candidati.add(potenza)
+                potenza *= primo
+        for indice, primo in enumerate(PRIMI_DENOMINATORI):
+            for secondo in PRIMI_DENOMINATORI[indice + 1:]:
+                prodotto_primi = primo * secondo
+                if prodotto_primi <= max_den:
+                    candidati.add(prodotto_primi)
+    else:
+        primi = {int(p) for p in primi_consentiti if int(p) >= 2}
+        if not primi:
+            raise ValueError("primi_consentiti deve contenere almeno un primo.")
+        candidati = {
+            d for d in range(2, max_den + 1)
+            if set(primi_fattori(d)).issubset(primi)
+        }
     if not candidati:
         raise ValueError("max_den è troppo piccolo per generare un denominatore.")
     return sorted(candidati)
 
 
 def genera_denominatore(max_den: int = 60, mcm_corrente: int = 1,
-                        includi_interi: bool = False) -> int:
+                        includi_interi: bool = False,
+                        primi_consentiti: tuple[int, ...] | None = None) -> int:
     """Estrae un denominatore ammesso rispettando il minimo comune multiplo.
 
     Parametri:
         max_den: int - Denominatore massimo consentito.
         mcm_corrente: int - MCM già raggiunto dall'espressione.
         includi_interi: bool - Se vero ammette anche il denominatore ``1``.
+        primi_consentiti: tuple[int, ...] | None - Primi ammessi nel
+            denominatore; ``None`` conserva la regola storica.
 
     Restituisce:
         int - Denominatore casuale compatibile con i limiti.
@@ -84,7 +136,7 @@ def genera_denominatore(max_den: int = 60, mcm_corrente: int = 1,
         if includi_interi and mcm_corrente == 1:
             return 1
         raise ValueError("max_den è troppo piccolo per generare un denominatore.")
-    candidati = denominatori_ammessi(max_den)
+    candidati = denominatori_ammessi(max_den, primi_consentiti)
     if includi_interi:
         candidati = [1] + candidati
     compatibili = [
@@ -99,7 +151,9 @@ def genera_denominatore(max_den: int = 60, mcm_corrente: int = 1,
 
 def genera_frazione(max_den: int = 60, min_num: int = -9, max_num: int = 9,
                     escludi_zero: bool = True, includi_interi: bool = False,
-                    mcm_corrente: int = 1) -> dict:
+                    mcm_corrente: int = 1,
+                    primi_consentiti: tuple[int, ...] | None = None,
+                    escludi_numeratore_uno: bool = False) -> dict:
     """Genera un nodo frazione non ridotto con denominatori controllati.
 
     Il numeratore viene estratto con ``casuale_intero`` nell'intervallo
@@ -116,6 +170,10 @@ def genera_frazione(max_den: int = 60, min_num: int = -9, max_num: int = 9,
         escludi_zero: bool - Se vero, evita il numeratore nullo.
         includi_interi: bool - Se vero, ammette anche denominatori unitari.
         mcm_corrente: int - MCM già raggiunto dall'espressione.
+        primi_consentiti: tuple[int, ...] | None - Primi ammessi nel
+            denominatore; ``None`` conserva la regola storica.
+        escludi_numeratore_uno: bool - Se vero preferisce numeratori diversi
+            da ``±1`` quando l'intervallo lo consente.
 
     Restituisce:
         dict - Nodo ``numero`` oppure ``frac`` pronto per un'espressione.
@@ -130,13 +188,21 @@ def genera_frazione(max_den: int = 60, min_num: int = -9, max_num: int = 9,
     if min_num > max_num:
         raise ValueError("Intervallo dei numeratori non valido.")
     for _ in range(600):
-        denominatore = genera_denominatore(max_den, mcm_corrente, includi_interi)
+        denominatore = genera_denominatore(
+            max_den, mcm_corrente, includi_interi, primi_consentiti
+        )
         numeratore = casuale_intero(min_num, max_num, escludi_zero)
         if denominatore == 1:
             if includi_interi:
                 return numero(numeratore)
             continue
         if numeratore % denominatore == 0:
+            continue
+        if (
+            escludi_numeratore_uno
+            and abs(numeratore) == 1
+            and (min_num < -1 or max_num > 1)
+        ):
             continue
         return frazione_nodo(numeratore, denominatore)
     raise ValueError("Nessuna frazione compatibile con i limiti richiesti.")
@@ -145,7 +211,8 @@ def genera_frazione(max_den: int = 60, min_num: int = -9, max_num: int = 9,
 def genera_prodotto_frazioni(max_den: int = 60, min_num: int = -9,
                              max_num: int = 9, escludi_zero: bool = True,
                              includi_interi: bool = False,
-                             mcm_corrente: int = 1) -> dict:
+                             mcm_corrente: int = 1,
+                             primi_consentiti: tuple[int, ...] | None = None) -> dict:
     """Genera il prodotto di due frazioni con denominatori controllati.
 
     Entrambi i fattori rispettano ``max_den``. Il prodotto viene calcolato in
@@ -160,6 +227,8 @@ def genera_prodotto_frazioni(max_den: int = 60, min_num: int = -9,
         escludi_zero: bool - Se vero, evita fattori e prodotti nulli.
         includi_interi: bool - Se vero, ammette un prodotto intero.
         mcm_corrente: int - MCM già raggiunto dall'espressione.
+        primi_consentiti: tuple[int, ...] | None - Primi ammessi nei
+            denominatori; ``None`` conserva la regola storica.
 
     Restituisce:
         dict - Nodo ``prodotto`` con due fattori frazionari.
@@ -176,6 +245,7 @@ def genera_prodotto_frazioni(max_den: int = 60, min_num: int = -9,
             max_num=max_num,
             escludi_zero=escludi_zero,
             includi_interi=False,
+            primi_consentiti=primi_consentiti,
         )
         secondo = genera_frazione(
             max_den=max_den,
@@ -183,6 +253,7 @@ def genera_prodotto_frazioni(max_den: int = 60, min_num: int = -9,
             max_num=max_num,
             escludi_zero=escludi_zero,
             includi_interi=False,
+            primi_consentiti=primi_consentiti,
         )
         valore = Fraction(valore_elemento(primo)) * Fraction(valore_elemento(secondo))
         if escludi_zero and valore == 0:
@@ -264,6 +335,656 @@ def genera_prodotto_interi(minimo: int = -10, massimo: int = 10,
     )
 
 
+def _obiettivo_esatto(
+    obiettivo: int | Fraction,
+    *,
+    consenti_frazioni: bool,
+) -> Fraction:
+    """Valida l'obiettivo dei generatori contestuali: mai zero."""
+    if isinstance(obiettivo, bool) or not isinstance(obiettivo, (int, Fraction)):
+        raise ValueError("obiettivo deve essere un intero o una Fraction.")
+    valore = Fraction(obiettivo)
+    if valore == 0:
+        raise ValueError(
+            "Lo zero non è ammesso come obiettivo: nessun numero generato può essere zero."
+        )
+    if not consenti_frazioni and valore.denominator != 1:
+        raise ValueError("Questo algoritmo richiede un obiettivo intero.")
+    return valore
+
+
+def _nodo_frazione_ampliata(
+    valore: Fraction,
+    max_num: int,
+    max_den: int,
+    *,
+    forza_frazione: bool = False,
+    escludi_numeratore_uno: bool = True,
+    max_primi: int | None = None,
+    max_primi_denominatore: int | None = None,
+) -> dict:
+    """Rappresenta ``valore`` come frazione non ridotta entro i limiti.
+
+    Il valore resta esatto, ma la forma mostrata evita frazioni banali:
+    ``1/5`` diventa ``2/10``, ``5`` diventa ``10/2`` quando ``forza_frazione``
+    è attivo. Serve agli algoritmi frazionari per non produrre quasi sempre
+    numeratori unitari o interi camuffati.
+    """
+    if valore == 0:
+        return numero(0)
+    base_n = abs(int(valore.numerator))
+    base_d = int(valore.denominator)
+    segno = -1 if valore < 0 else 1
+    riserva: tuple[int, int] | None = None
+    scelta: tuple[int, int] | None = None
+    for k in range(1, max(1, max_den // base_d) + 1):
+        n, d = base_n * k, base_d * k
+        if d > max_den:
+            break
+        if n > max_num and k > 1:
+            break
+        if max_primi is not None and len(primi_fattori(n)) > max_primi:
+            continue
+        if (
+            max_primi_denominatore is not None
+            and len(primi_fattori(d)) > max_primi_denominatore
+        ):
+            continue
+        if forza_frazione and d == 1:
+            continue
+        if escludi_numeratore_uno and n == 1:
+            riserva = riserva or (n, d)
+            continue
+        scelta = (n, d)
+        break
+    if scelta is None:
+        scelta = riserva or (base_n, base_d)
+    n, d = scelta
+    if d == 1:
+        return numero(valore)
+    return frazione_nodo(n, d, segno)
+
+
+def _inietta_frazioni(
+    fattori: list[Fraction], max_num: int, max_den: int
+) -> bool:
+    """Rende non interi due fattori senza cambiarne il prodotto.
+
+    Prima prova una doppia iniezione ``(fi·p/q) · (fj·q/p) = fi·fj`` con
+    denominatori non banali; se non è possibile ripiega su una sola frazione
+    ``(fi/p) · (fj·p)``. Modifica la lista in loco e restituisce True se almeno
+    un fattore è diventato una frazione vera.
+    """
+    indici = list(range(len(fattori)))
+    random.shuffle(indici)
+    for i in indici:
+        for j in indici:
+            if i == j:
+                continue
+            fi, fj = fattori[i], fattori[j]
+            if fi == 0 or fj == 0:
+                continue
+            for p in (2, 3, 5, 7):
+                if p > max_den:
+                    break
+                if abs(fj * p) > max_num or abs(fj) % p == 0:
+                    continue
+                for q in (2, 3, 5, 7):
+                    if q > max_den:
+                        break
+                    if abs(fi * p) > max_num:
+                        continue
+                    if (fi * p) % q == 0 or (fj * q) % p == 0:
+                        continue
+                    nuovo_i = fi * p / q
+                    nuovo_j = fj * q / p
+                    # Non introdurre un fattore ±1 che prima non c'era.
+                    if abs(nuovo_i) == 1 and abs(fi) != 1:
+                        continue
+                    if abs(nuovo_j) == 1 and abs(fj) != 1:
+                        continue
+                    fattori[i] = nuovo_i
+                    fattori[j] = nuovo_j
+                    return True
+    for i in indici:
+        for j in indici:
+            if i == j:
+                continue
+            fi, fj = fattori[i], fattori[j]
+            if fi == 0 or fj == 0:
+                continue
+            for p in (2, 3, 5, 7):
+                if p > max_den or fi % p == 0:
+                    continue
+                if abs(fj * p) > max_num:
+                    continue
+                if abs(fi / p) == 1 and abs(fi) != 1:
+                    continue
+                fattori[i] = fi / p
+                fattori[j] = fj * p
+                return True
+    return False
+
+
+def genera_somma_da_obiettivo(
+    obiettivo: int | Fraction,
+    tipo_numero: str = "interi",
+    n_termini: int = 4,
+    num_max: int = 10,
+    max_den: int = 60,
+    max_tentativi: int = 4000,
+) -> list[dict]:
+    """Genera una somma algebrica di ``n_termini`` che vale ``obiettivo``.
+
+    In modalità frazioni i denominatori restano compatibili con l'MCM
+    corrente e, quando l'obiettivo è una frazione, sono composti solo dai
+    fattori primi del suo denominatore: partendo da ``1/10`` si usano solo 2
+    e 5 fino a ``max_den``. Nessun termine generato vale zero.
+
+    Parametri:
+        obiettivo: int | Fraction - Valore esatto della somma.
+        tipo_numero: str - ``interi`` oppure ``frazioni``.
+        n_termini: int - Numero di addendi (almeno 2).
+        num_max: int - Valore assoluto massimo dei numeratori casuali.
+        max_den: int - Denominatore massimo in modalità frazioni.
+        max_tentativi: int - Tentativi massimi prima dell'errore.
+
+    Restituisce:
+        list[dict] - Addendi non nulli la cui somma vale ``obiettivo``.
+
+    Esempio:
+        genera_somma_da_obiettivo(Fraction(1, 10), "frazioni", n_termini=3)
+    """
+    if tipo_numero not in ("interi", "frazioni"):
+        raise ValueError("Il tipo di numero deve essere 'interi' o 'frazioni'.")
+    if isinstance(n_termini, bool) or not isinstance(n_termini, int) or n_termini < 2:
+        raise ValueError("n_termini deve essere un intero almeno 2.")
+    if isinstance(num_max, bool) or not isinstance(num_max, int) or num_max < 1:
+        raise ValueError("num_max deve essere un intero positivo.")
+    if isinstance(max_den, bool) or not isinstance(max_den, int) or max_den <= 1:
+        raise ValueError("max_den deve essere un intero maggiore di 1.")
+    if isinstance(max_tentativi, bool) or not isinstance(max_tentativi, int) or max_tentativi < 1:
+        raise ValueError("max_tentativi deve essere un intero positivo.")
+
+    valore = _obiettivo_esatto(
+        obiettivo, consenti_frazioni=(tipo_numero == "frazioni")
+    )
+    primi: tuple[int, ...] | None = None
+    if tipo_numero == "frazioni" and valore.denominator > 1:
+        if valore.denominator > max_den:
+            raise ValueError("max_den deve essere almeno il denominatore dell'obiettivo.")
+        primi = primi_fattori(valore.denominator)
+
+    for _ in range(max_tentativi):
+        termini: list[dict] = []
+        mcm_corrente = 1
+        for _ in range(n_termini - 1):
+            if tipo_numero == "interi":
+                termine = genera_intero(-num_max, num_max)
+            else:
+                termine = genera_frazione(
+                    max_den=max_den,
+                    min_num=-num_max,
+                    max_num=num_max,
+                    escludi_zero=True,
+                    mcm_corrente=mcm_corrente,
+                    primi_consentiti=primi,
+                    escludi_numeratore_uno=True,
+                )
+                mcm_corrente = math.lcm(
+                    mcm_corrente, Fraction(valore_elemento(termine)).denominator
+                )
+            termini.append(termine)
+        mancante = valore - Fraction(calcolo_totale(termini))
+        if mancante == 0:
+            continue
+        if mancante.denominator > max_den:
+            continue
+        if math.lcm(mcm_corrente, mancante.denominator) > max_den:
+            continue
+        if abs(mancante.numerator) > num_max:
+            continue
+        if primi is not None and mancante.denominator > 1:
+            if not set(primi_fattori(mancante.denominator)).issubset(set(primi)):
+                continue
+        termini.append(numero(mancante))
+        random.shuffle(termini)
+        return termini
+    raise ValueError("Nessuna somma valida per i limiti richiesti.")
+
+
+def _primi_con_molteplicita(valore: int) -> list[int]:
+    """Fattori primi di ``valore`` con ripetizioni, in ordine crescente."""
+    n = abs(int(valore))
+    primi: list[int] = []
+    divisore = 2
+    while divisore * divisore <= n:
+        while n % divisore == 0:
+            primi.append(divisore)
+            n //= divisore
+        divisore += 1 if divisore == 2 else 2
+    if n > 1:
+        primi.append(n)
+    return primi
+
+
+def _distribuisci_primi(primi: list[int], quantita: int) -> list[list[int]]:
+    """Distribuisce i primi (con ripetizioni) in ``quantita`` gruppi."""
+    gruppi: list[list[int]] = [[] for _ in range(quantita)]
+    if quantita <= 0:
+        return gruppi
+    indici = list(range(quantita))
+    random.shuffle(indici)
+    for posizione, primo in enumerate(primi[:quantita]):
+        gruppi[indici[posizione]].append(primo)
+    for primo in primi[quantita:]:
+        gruppi[random.choice(indici)].append(primo)
+    return gruppi
+
+
+def genera_prodotto_da_obiettivo(
+    obiettivo: int | Fraction,
+    tipo_numero: str = "interi",
+    n_fattori: int = 2,
+    num_max: int = 10,
+    max_den: int = 60,
+    max_primi_numeratore: int | None = None,
+    max_tentativi: int = 4000,
+) -> list[dict]:
+    """Genera un unico nodo ``prodotto`` che vale esattamente ``obiettivo``.
+
+    Invece di estrarre fattori a caso e sperare che l'ultimo chiuda, numero e
+    denominatore dell'obiettivo vengono scomposti in primi e distribuiti tra i
+    fattori richiesti. Così ``12`` con 2 fattori diventa ``2·6`` o ``3·4``
+    (non ``1·12``) e ``3/4`` diventa ``(3/2)·(1/2)`` oppure ``(1/4)·3``. Il
+    fattore ``1`` compare solo quando i primi disponibili sono esauriti
+    (es. obiettivo primo con più fattori).
+
+    Parametri:
+        obiettivo: int | Fraction - Valore esatto del prodotto.
+        tipo_numero: str - ``interi`` oppure ``frazioni``.
+        n_fattori: int - Numero di fattori (almeno 2).
+        num_max: int - Valore assoluto massimo preferito dei numeratori.
+        max_den: int - Denominatore massimo in modalità frazioni.
+        max_primi_numeratore: int | None - Limite ai primi distinti del
+            numeratore di ogni fattore, oppure ``None``.
+        max_tentativi: int - Tentativi massimi di distribuzione.
+
+    Restituisce:
+        list[dict] - Vettore con un solo nodo ``prodotto``.
+
+    Esempio:
+        genera_prodotto_da_obiettivo(12, "interi", n_fattori=2)
+    """
+    if tipo_numero not in ("interi", "frazioni"):
+        raise ValueError("Il tipo di numero deve essere 'interi' o 'frazioni'.")
+    if isinstance(n_fattori, bool) or not isinstance(n_fattori, int) or n_fattori < 2:
+        raise ValueError("n_fattori deve essere un intero almeno 2.")
+    if isinstance(num_max, bool) or not isinstance(num_max, int) or num_max < 1:
+        raise ValueError("num_max deve essere un intero positivo.")
+    if isinstance(max_den, bool) or not isinstance(max_den, int) or max_den <= 1:
+        raise ValueError("max_den deve essere un intero maggiore di 1.")
+    if max_primi_numeratore is not None and (
+        isinstance(max_primi_numeratore, bool)
+        or not isinstance(max_primi_numeratore, int)
+        or max_primi_numeratore < 0
+    ):
+        raise ValueError("max_primi_numeratore deve essere un intero non negativo.")
+
+    valore = _obiettivo_esatto(
+        obiettivo, consenti_frazioni=(tipo_numero == "frazioni")
+    )
+    primi_numeratore = _primi_con_molteplicita(abs(valore.numerator))
+    primi_denominatore = (
+        _primi_con_molteplicita(valore.denominator)
+        if tipo_numero == "frazioni"
+        else []
+    )
+    segno = -1 if valore < 0 else 1
+
+    migliori: list[Fraction] | None = None
+    for _ in range(max_tentativi):
+        gruppi_num = _distribuisci_primi(list(primi_numeratore), n_fattori)
+        gruppi_den = _distribuisci_primi(list(primi_denominatore), n_fattori)
+        fattori = [
+            Fraction(
+                math.prod(gruppo_num) if gruppo_num else 1,
+                math.prod(gruppo_den) if gruppo_den else 1,
+            )
+            for gruppo_num, gruppo_den in zip(gruppi_num, gruppi_den)
+        ]
+        if any(fattore.denominator > max_den for fattore in fattori):
+            continue
+        if max_primi_numeratore is not None and any(
+            len(primi_fattori(abs(fattore.numerator))) > max_primi_numeratore
+            for fattore in fattori
+        ):
+            continue
+        if migliori is None or max(abs(f.numerator) for f in fattori) < max(
+            abs(f.numerator) for f in migliori
+        ):
+            migliori = fattori
+        if all(abs(fattore.numerator) <= num_max for fattore in fattori):
+            migliori = fattori
+            break
+
+    if migliori is None:
+        raise ValueError("Nessun prodotto valido per i limiti richiesti.")
+    if tipo_numero == "frazioni" and (
+        all(f.denominator == 1 for f in migliori)
+        or any(abs(f) == 1 for f in migliori)
+    ):
+        # Evita interi travestiti e fattori ±1 superflui.
+        _inietta_frazioni(migliori, num_max, max_den)
+    segni = [random.choice((-1, 1)) for _ in range(n_fattori)]
+    if math.prod(segni) != segno:
+        segni[0] = -segni[0]
+    nodi: list[dict] = []
+    for fattore, segno_fattore in zip(migliori, segni):
+        valore_fattore = fattore * segno_fattore
+        if tipo_numero == "frazioni":
+            nodi.append(
+                _nodo_frazione_ampliata(
+                    valore_fattore, num_max, max_den, forza_frazione=True
+                )
+            )
+        else:
+            nodi.append(numero(valore_fattore))
+    return [prodotto(*nodi)]
+
+
+def genera_divisione_interi(
+    obiettivo: int | Fraction | None = None,
+    max_divisore: int = 9,
+    max_tentativi: int = 4000,
+) -> list[dict]:
+    """Genera una divisione esatta tra interi che vale ``obiettivo``.
+
+    Estrae un divisore ``m`` non nullo, calcola ``n * m`` e restituisce il nodo
+    ``divisione(n * m, m)``: il risultato è esattamente ``n``. Lo zero non è
+    mai generato come operando, divisore o termine sommato.
+
+    Parametri:
+        obiettivo: int | Fraction | None - Valore richiesto; ``None`` estrae
+            un intero casuale non nullo in ``[-12, 12]``.
+        max_divisore: int - Divisore massimo, sempre almeno 2.
+        max_tentativi: int - Riservato alla compatibilità della firma.
+
+    Restituisce:
+        list[dict] - Vettore con un solo nodo ``divisione``.
+
+    Esempio:
+        genera_divisione_interi(10, max_divisore=9) -> 30 ÷ 3
+    """
+    if isinstance(max_divisore, bool) or not isinstance(max_divisore, int) or max_divisore < 2:
+        raise ValueError("max_divisore deve essere un intero almeno 2.")
+    if isinstance(max_tentativi, bool) or not isinstance(max_tentativi, int) or max_tentativi < 1:
+        raise ValueError("max_tentativi deve essere un intero positivo.")
+    if obiettivo is None:
+        intero = casuale_intero(-12, 12)
+    else:
+        valore = _obiettivo_esatto(obiettivo, consenti_frazioni=False)
+        intero = int(valore)
+    divisore = casuale_intero(2, max_divisore)
+    return [divisione(numero(intero * divisore), numero(divisore))]
+
+
+def genera_divisione_frazioni(
+    obiettivo: int | Fraction,
+    max_num: int = 10,
+    max_den: int = 60,
+    max_primi_numeratore: int = 2,
+    max_tentativi: int = 4000,
+) -> list[dict]:
+    """Genera una divisione di frazioni che vale ``obiettivo``.
+
+    Usa la stessa distribuzione di primi della moltiplicazione: si scompongono
+    numeratore e denominatore dell'obiettivo in due fattori ``A`` e ``B`` con
+    ``A·B = obiettivo``. La divisione mostrata è ``A ÷ (1/B)``, quindi il
+    risultato resta esattamente l'obiettivo. I numeratori di ``A`` e ``B``
+    (prima di invertire ``B``) rispettano ``max_primi_numeratore`` e il range
+    ``[-max_num, max_num]``; nessun numeratore o denominatore vale zero.
+
+    Parametri:
+        obiettivo: int | Fraction - Valore esatto della divisione.
+        max_num: int - Valore assoluto massimo dei numeratori.
+        max_den: int - Denominatore massimo.
+        max_primi_numeratore: int - Fattori primi distinti massimi per
+            numeratore (2 significa che 30 = 2·3·5 è escluso).
+        max_tentativi: int - Tentativi massimi prima dell'errore.
+
+    Restituisce:
+        list[dict] - Vettore con un solo nodo ``divisione``.
+
+    Esempio:
+        genera_divisione_frazioni(Fraction(3, 4)) -> 1/2 ÷ 2/3
+    """
+    if isinstance(max_num, bool) or not isinstance(max_num, int) or max_num < 1:
+        raise ValueError("max_num deve essere un intero positivo.")
+    if isinstance(max_den, bool) or not isinstance(max_den, int) or max_den <= 1:
+        raise ValueError("max_den deve essere un intero maggiore di 1.")
+    if isinstance(max_primi_numeratore, bool) or not isinstance(max_primi_numeratore, int) or max_primi_numeratore < 0:
+        raise ValueError("max_primi_numeratore deve essere un intero non negativo.")
+    if isinstance(max_tentativi, bool) or not isinstance(max_tentativi, int) or max_tentativi < 1:
+        raise ValueError("max_tentativi deve essere un intero positivo.")
+
+    valore = _obiettivo_esatto(obiettivo, consenti_frazioni=True)
+    primi_numeratore = _primi_con_molteplicita(abs(valore.numerator))
+    primi_denominatore = _primi_con_molteplicita(valore.denominator)
+    segno = -1 if valore < 0 else 1
+    migliore: list[dict] | None = None
+    miglior_punteggio = -1
+
+    for tentativo in range(max_tentativi):
+        # Stessa distribuzione di primi della moltiplicazione: due fattori
+        # A e B con A·B = obiettivo, poi B viene invertito.
+        gruppi_num = _distribuisci_primi(list(primi_numeratore), 2)
+        gruppi_den = _distribuisci_primi(list(primi_denominatore), 2)
+        a = Fraction(
+            math.prod(gruppi_num[0]) if gruppi_num[0] else 1,
+            math.prod(gruppi_den[0]) if gruppi_den[0] else 1,
+        )
+        b = Fraction(
+            math.prod(gruppi_num[1]) if gruppi_num[1] else 1,
+            math.prod(gruppi_den[1]) if gruppi_den[1] else 1,
+        )
+        segni = [random.choice((-1, 1)), random.choice((-1, 1))]
+        if segni[0] * segni[1] != segno:
+            segni[0] = -segni[0]
+        a *= segni[0]
+        b *= segni[1]
+        if a == 0 or b == 0:
+            continue
+        coppia = [a, b]
+        if abs(b.numerator) == 1 or (a.denominator == 1 and b.denominator == 1):
+            # Evita che 1/b sia un intero quando esiste una forma frazionaria.
+            _inietta_frazioni(coppia, max_num, max_den)
+        a, b = coppia
+        if a.denominator > max_den or b.denominator > max_den:
+            continue
+        if abs(a.numerator) > max_num or abs(b.numerator) > max_num:
+            continue
+        if len(primi_fattori(abs(a.numerator))) > max_primi_numeratore:
+            continue
+        if len(primi_fattori(abs(b.numerator))) > max_primi_numeratore:
+            continue
+        b_inverso = 1 / b
+        if b_inverso == 0 or b_inverso.denominator > max_den:
+            continue
+        nodo_a = _nodo_frazione_ampliata(
+            a, max_num, max_den, forza_frazione=True, max_primi=max_primi_numeratore
+        )
+        nodo_b_inv = _nodo_frazione_ampliata(
+            b_inverso,
+            max_num,
+            max_den,
+            forza_frazione=True,
+            max_primi_denominatore=max_primi_numeratore,
+        )
+        candidato = [divisione(nodo_a, nodo_b_inv)]
+        punteggio = int(a.denominator > 1) + int(b_inverso.denominator > 1)
+        if punteggio > miglior_punteggio:
+            miglior_punteggio = punteggio
+            migliore = candidato
+        if punteggio == 2:
+            return candidato
+        if tentativo >= 200 and migliore is not None:
+            return migliore
+    if migliore is not None:
+        return migliore
+    raise ValueError("Nessuna divisione di frazioni valida per i limiti richiesti.")
+
+
+def genera_potenza_interi(
+    obiettivo: int | Fraction,
+    max_base: int = 9,
+    max_esponente: int = 3,
+    max_valore: int = 99,
+    max_compensazione: int = 99,
+    max_tentativi: int = 4000,
+) -> list[dict]:
+    """Genera una potenza intera più l'eventuale termine di compensazione.
+
+    Il valore complessivo resta esattamente ``obiettivo``. Se la potenza
+    coincide già con l'obiettivo non viene aggiunto alcun termine (niente
+    zero). La forma può essere ``(-n)^q``, ``-(n^q)`` oppure ``n^q``.
+
+    Parametri:
+        obiettivo: int | Fraction - Valore esatto richiesto (non nullo).
+        max_base: int - Base massima in valore assoluto.
+        max_esponente: int - Esponente massimo (almeno 2).
+        max_valore: int - Valore assoluto massimo della potenza.
+        max_compensazione: int - Valore assoluto massimo della compensazione.
+        max_tentativi: int - Tentativi massimi prima dell'errore.
+
+    Restituisce:
+        list[dict] - Una potenza e, se serve, un numero di compensazione.
+
+    Esempio:
+        genera_potenza_interi(10) -> 3² + 1
+    """
+    valore = _obiettivo_esatto(obiettivo, consenti_frazioni=False)
+    target = int(valore)
+    if isinstance(max_base, bool) or not isinstance(max_base, int) or max_base < 2:
+        raise ValueError("max_base deve essere un intero almeno 2.")
+    if isinstance(max_esponente, bool) or not isinstance(max_esponente, int) or max_esponente < 2:
+        raise ValueError("max_esponente deve essere un intero almeno 2.")
+    if isinstance(max_valore, bool) or not isinstance(max_valore, int) or max_valore < 1:
+        raise ValueError("max_valore deve essere un intero positivo.")
+    if isinstance(max_compensazione, bool) or not isinstance(max_compensazione, int) or max_compensazione < 1:
+        raise ValueError("max_compensazione deve essere un intero positivo.")
+
+    for _ in range(max_tentativi):
+        esponente = random.randint(2, max_esponente)
+        base = casuale_intero(2, max_base)
+        forma = random.choice(("potenza", "base_segnata", "segno_esterno"))
+        if forma == "base_segnata":
+            nodo_potenza = potenza(segnato(-1, numero(base)), esponente)
+        elif forma == "segno_esterno":
+            nodo_potenza = segnato(-1, potenza(numero(base), esponente))
+        else:
+            nodo_potenza = potenza(numero(base), esponente)
+        valore_potenza = Fraction(valore_elemento(nodo_potenza))
+        if abs(valore_potenza) > max_valore:
+            continue
+        compensazione = valore - valore_potenza
+        if compensazione == 0:
+            return [nodo_potenza]
+        if compensazione.denominator != 1:
+            continue
+        if abs(compensazione) > max_compensazione:
+            continue
+        return [nodo_potenza, numero(int(compensazione))]
+    raise ValueError("Nessuna potenza intera valida per i limiti richiesti.")
+
+
+def genera_potenza_frazioni(
+    obiettivo: int | Fraction,
+    max_num: int = 9,
+    max_den: int = 60,
+    max_esponente: int = 3,
+    max_valore: int = 99,
+    max_compensazione: int = 99,
+    primi_consentiti: tuple[int, ...] | None = None,
+    max_tentativi: int = 4000,
+) -> list[dict]:
+    """Genera una potenza frazionaria (anche con esponente negativo).
+
+    Con esponente negativo il denominatore del risultato è il numeratore
+    della base elevato: se ``primi_consentiti`` è indicato, i primi del
+    numeratore della base devono appartenere al seed del livello. Con
+    esponente positivo il vincolo si applica al denominatore della base.
+
+    Parametri:
+        obiettivo: int | Fraction - Valore esatto richiesto (non nullo).
+        max_num: int - Valore assoluto massimo di numeratori e basi.
+        max_den: int - Denominatore massimo.
+        max_esponente: int - Esponente massimo in valore assoluto.
+        max_valore: int - Valore assoluto massimo della potenza.
+        max_compensazione: int - Valore assoluto massimo della compensazione.
+        primi_consentiti: tuple[int, ...] | None - Primi ammessi nel
+            denominatore (o nel numeratore per esponenti negativi).
+        max_tentativi: int - Tentativi massimi prima dell'errore.
+
+    Restituisce:
+        list[dict] - Una potenza e, se serve, un numero di compensazione.
+
+    Esempio:
+        genera_potenza_frazioni(Fraction(3, 4)) -> (3/2)^2 + (-3/2)
+    """
+    valore = _obiettivo_esatto(obiettivo, consenti_frazioni=True)
+    if isinstance(max_num, bool) or not isinstance(max_num, int) or max_num < 1:
+        raise ValueError("max_num deve essere un intero positivo.")
+    if isinstance(max_den, bool) or not isinstance(max_den, int) or max_den < 2:
+        raise ValueError("max_den deve essere un intero almeno 2.")
+    if isinstance(max_esponente, bool) or not isinstance(max_esponente, int) or max_esponente < 2:
+        raise ValueError("max_esponente deve essere un intero almeno 2.")
+
+    esponenti = [
+        q for q in range(-max_esponente, max_esponente + 1) if q not in (0, 1)
+    ]
+    for _ in range(max_tentativi):
+        esponente = random.choice(esponenti)
+        base_n = casuale_intero(-max_num, max_num)
+        base_d = genera_denominatore(max_den, 1)
+        base = Fraction(base_n, base_d)
+        if base == 0:
+            continue
+        if primi_consentiti is not None:
+            if esponente > 0:
+                if not set(primi_fattori(base.denominator)).issubset(set(primi_consentiti)):
+                    continue
+            else:
+                if not set(primi_fattori(abs(base.numerator))).issubset(set(primi_consentiti)):
+                    continue
+        forma = random.choice(("potenza", "base_segnata", "segno_esterno"))
+        if forma == "base_segnata":
+            nodo_potenza = potenza(segnato(-1, numero(base)), esponente)
+        elif forma == "segno_esterno":
+            nodo_potenza = segnato(-1, potenza(numero(base), esponente))
+        else:
+            nodo_potenza = potenza(numero(base), esponente)
+        valore_potenza = Fraction(valore_elemento(nodo_potenza))
+        if abs(valore_potenza) > max_valore:
+            continue
+        if valore_potenza.denominator > max_den:
+            continue
+        compensazione = valore - valore_potenza
+        if compensazione == 0:
+            return [nodo_potenza]
+        if compensazione.denominator > max_den:
+            continue
+        if abs(compensazione.numerator) > max_compensazione:
+            continue
+        if primi_consentiti is not None and compensazione.denominator > 1:
+            if not set(primi_fattori(compensazione.denominator)).issubset(
+                set(primi_consentiti)
+            ):
+                continue
+        return [nodo_potenza, numero(compensazione)]
+    raise ValueError("Nessuna potenza frazionaria valida per i limiti richiesti.")
+
+
 def genera_monomio(variabile: str = "x", max_grado: int = 3,
                    max_coeff: int = 9) -> dict:
     """Genera un monomio letterale casuale a coefficiente non nullo.
@@ -332,7 +1053,8 @@ def genera_polinomio(variabile: str = "x", numero_termini: int = 2,
 def _genera_espressione_frazioni(nmin: int, nmax: int, numero_numeri: int,
                                  numeri_moltiplicati: int, escludi_zero: bool,
                                  max_den: int,
-                                 risultato: int | Fraction | None) -> list[dict]:
+                                 risultato: int | Fraction | None,
+                                 primi_consentiti: tuple[int, ...] | None = None) -> list[dict]:
     """Costruisce un'espressione di frazioni senza il termine mancante intero."""
     minimo = max(-9, min(9, nmin))
     massimo = min(9, max(-9, nmax))
@@ -353,6 +1075,7 @@ def _genera_espressione_frazioni(nmin: int, nmax: int, numero_numeri: int,
                 max_num=massimo,
                 escludi_zero=escludi_zero,
                 mcm_corrente=mcm_corrente,
+                primi_consentiti=primi_consentiti,
             )
             termini.append(termine)
             mcm_corrente = math.lcm(
@@ -366,6 +1089,7 @@ def _genera_espressione_frazioni(nmin: int, nmax: int, numero_numeri: int,
                 max_num=massimo,
                 escludi_zero=escludi_zero,
                 mcm_corrente=mcm_corrente,
+                primi_consentiti=primi_consentiti,
             )
             termini.append(termine)
             mcm_corrente = math.lcm(mcm_corrente, int(termine["d"]))
@@ -384,6 +1108,9 @@ def _genera_espressione_frazioni(nmin: int, nmax: int, numero_numeri: int,
             continue
         if not (minimo <= mancante.numerator <= massimo):
             continue
+        if primi_consentiti is not None and mancante.denominator > 1:
+            if not set(primi_fattori(mancante.denominator)).issubset(set(primi_consentiti)):
+                continue
         termini.append(numero(mancante))
         random.shuffle(termini)
         return termini
@@ -397,7 +1124,8 @@ def genera_espressione(rmin: int = -20, rmax: int = 20,
                        escludi_zero: bool = True,
                        risultato: int | Fraction | None = None,
                        tipo_numero: str = "interi",
-                       max_den: int = 60) -> list[dict]:
+                       max_den: int = 60,
+                       primi_consentiti: tuple[int, ...] | None = None) -> list[dict]:
     """Genera una somma di interi o frazioni con risultati controllati.
 
     Con ``tipo_numero="interi"`` conserva il generatore storico basato sul
@@ -418,6 +1146,8 @@ def genera_espressione(rmin: int = -20, rmax: int = 20,
         risultato: int | Fraction | None - Risultato desiderato, se impostato.
         tipo_numero: str - Tipo dei termini: ``interi`` oppure ``frazioni``.
         max_den: int - Denominatore massimo per la modalità frazioni.
+        primi_consentiti: tuple[int, ...] | None - Primi ammessi nei
+            denominatori frazionari; ``None`` conserva la regola storica.
 
     Restituisce:
         list[dict] - Elenco di nodi che forma l'espressione.
@@ -453,6 +1183,7 @@ def genera_espressione(rmin: int = -20, rmax: int = 20,
             escludi_zero=escludi_zero,
             max_den=max_den,
             risultato=risultato,
+            primi_consentiti=primi_consentiti,
         )
     obiettivo = (
         casuale_intero(rmin, rmax, escludi_zero)
@@ -601,6 +1332,56 @@ def shuffle_espressione(vettore: list[dict], ricorsivo: bool = True,
     return nodi
 
 
+def shuffle_matematico(vettore: list[dict]) -> list[dict]:
+    """Mescola solo ciò che è commutativo, rispettando la struttura algebrica.
+
+    - i termini additivi dello stesso livello vengono mescolati;
+    - i fattori di un prodotto vengono mescolati;
+    - ogni gruppo resta separato e viene mescolato al suo interno;
+    - in una divisione dividendo e divisore non vengono mai scambiati;
+    - base ed esponente di una potenza restano fissi;
+    - segno ed elemento di un nodo ``segnato`` restano fissi.
+
+    Parametri:
+        vettore: list[dict] - Nodi del modello ``metodi``.
+
+    Restituisce:
+        list[dict] - Copia mescolata senza modificare l'originale.
+    """
+
+    def _mescola_nodo(nodo: dict) -> dict:
+        copia = _copia_elemento(nodo)
+        tipo = copia.get("tipo")
+        if tipo == "gruppo":
+            copia["elementi"] = [
+                _mescola_nodo(figlio) for figlio in copia.get("elementi", [])
+            ]
+            random.shuffle(copia["elementi"])
+        elif tipo == "prodotto":
+            copia["fattori"] = [
+                _mescola_nodo(fattore) for fattore in copia.get("fattori", [])
+            ]
+            random.shuffle(copia["fattori"])
+        elif tipo == "divisione":
+            # Ordine obbligatorio: si mescola solo dentro ciascun operando.
+            copia["dividendo"] = _mescola_nodo(copia.get("dividendo", {}))
+            copia["divisore"] = _mescola_nodo(copia.get("divisore", {}))
+        elif tipo == "potenza":
+            copia["base"] = _mescola_nodo(copia.get("base", {}))
+        elif tipo == "segnato":
+            copia["elemento"] = _mescola_nodo(copia.get("elemento", {}))
+        elif tipo == "polinomio":
+            copia["termini"] = [
+                _mescola_nodo(termine) for termine in copia.get("termini", [])
+            ]
+            random.shuffle(copia["termini"])
+        return copia
+
+    nodi = [_mescola_nodo(elemento) for elemento in vettore]
+    random.shuffle(nodi)
+    return nodi
+
+
 def crea_esercizio(annidata: bool = False, modalita: str = "totale",
                    tipo_numero: str = "interi", mescola: bool = False,
                    max_den: int = 60) -> list[str]:
@@ -639,7 +1420,7 @@ def crea_esercizio(annidata: bool = False, modalita: str = "totale",
     if mescola:
         vettore = shuffle_espressione(vettore)
     risultato = calcolo_totale(vettore)
-    testo = "<p>Calcola: " + mostra_espressione(vettore) + "</p>"
+    testo = mostra_espressione(vettore)
     if modalita == "totale":
         soluzione = "<p>Risultato: " + mat(riga(mn(risultato))) + "</p>"
     else:
@@ -664,6 +1445,8 @@ def _parametri_struttura(schema: dict, max_den_globale: int) -> dict:
         "tetto_num_prod": max(5, int(p.get("tetto_num_prod", 35))),
         "tetto_num_ult": max(5, int(p.get("tetto_num_ult", 75))),
         "applica_shuffle": bool(p.get("applica_shuffle", True)),
+        "algoritmo": str(p.get("algoritmo", "espressione_mista")),
+        "max_divisore": max(2, int(p.get("max_divisore", 9))),
     }
 
 
@@ -690,6 +1473,14 @@ def _contiene_gruppi(schema: dict) -> bool:
         return True
     if tipo == "prodotto":
         return any(_contiene_gruppi(f) for f in schema.get("fattori", []) if isinstance(f, dict))
+    if tipo == "divisione":
+        return _contiene_gruppi(schema.get("dividendo", {})) or _contiene_gruppi(
+            schema.get("divisore", {})
+        )
+    if tipo == "potenza":
+        return _contiene_gruppi(schema.get("base", {}))
+    if tipo == "segnato":
+        return _contiene_gruppi(schema.get("elemento", {}))
     return False
 
 
@@ -827,17 +1618,21 @@ def _genera_prodotto_libero(
 
     for f_schema in fattori_schema:
         ha_gruppo = _contiene_gruppi(f_schema)
-        if tipo_effettivo == "interi":
-            val_f = Fraction(casuale_intero(-num_max, num_max, escludi_zero=escludi_zero), 1)
-        else:
-            val_f = _estrai_valore_frazionario(
-                max_den_nodo,
-                num_max,
-                1,
-                escludi_zero=escludi_zero,
-                preferisci_semplici=ha_gruppo or len(fattori_schema) > 2,
-                includi_interi=permissivo,
-            )
+        for _tentativo_fattore in range(8):
+            if tipo_effettivo == "interi":
+                val_f = Fraction(casuale_intero(-num_max, num_max, escludi_zero=escludi_zero), 1)
+            else:
+                val_f = _estrai_valore_frazionario(
+                    max_den_nodo,
+                    num_max,
+                    1,
+                    escludi_zero=escludi_zero,
+                    preferisci_semplici=ha_gruppo or len(fattori_schema) > 2,
+                    includi_interi=permissivo,
+                )
+            # Evita fattori ±1 superflui: si accettano solo se non c'è alternativa.
+            if abs(val_f) != 1:
+                break
         valore_acc *= val_f
         if abs(valore_acc.numerator) > tetto_prod:
             return None
@@ -1231,6 +2026,56 @@ def _genera_gruppo_da_struttura(
     )
 
 
+def _radice_n_esatta(valore: int, indice: int) -> int | None:
+    """Radice intera esatta, oppure ``None``."""
+    n = abs(int(valore))
+    if n in (0, 1):
+        return n
+    if indice < 1:
+        return None
+    stima = int(round(n ** (1.0 / indice)))
+    for candidato in range(max(1, stima - 2), stima + 3):
+        if candidato ** indice == n:
+            return candidato
+    return None
+
+
+def _radice_esatta(valore: Fraction, indice: int) -> Fraction | None:
+    """Radice esatta di una frazione, se esiste come frazione razionale."""
+    segno = -1 if valore < 0 else 1
+    if segno < 0 and indice % 2 == 0:
+        return None
+    radice_num = _radice_n_esatta(abs(valore.numerator), indice)
+    radice_den = _radice_n_esatta(valore.denominator, indice)
+    if radice_num is None or radice_den is None:
+        return None
+    return Fraction(segno * radice_num, radice_den)
+
+
+def _genera_potenza_per_valore(
+    valore: Fraction, parametri: dict, tipo_numero: str
+) -> dict:
+    """Rappresenta ``valore`` come potenza esatta, se possibile."""
+    if valore == 0:
+        return numero(0)
+    massimo = max(2, int(parametri.get("max_esponente", 3)))
+    for esponente in range(2, massimo + 1):
+        base = _radice_esatta(valore, esponente)
+        if base is None:
+            continue
+        if base.denominator > int(parametri.get("max_den", 60)):
+            continue
+        if tipo_numero == "interi" and base.denominator != 1:
+            continue
+        if abs(base.numerator) > int(parametri.get("num_max", 10)):
+            continue
+        nodo_base = (
+            segnato(-1, numero(-base)) if base < 0 else numero(base)
+        )
+        return potenza(nodo_base, esponente)
+    return numero(valore)
+
+
 def _genera_singolo_nodo_da_struttura(
     schema: dict,
     obiettivo_val: Fraction,
@@ -1270,6 +2115,72 @@ def _genera_singolo_nodo_da_struttura(
             mescola=mescola,
             escludi_zero=escludi_zero,
         )
+    parametri = _parametri_struttura(schema, max_den_globale)
+    if tipo == "divisione":
+        parametri = _parametri_struttura(schema, max_den_globale)
+        if obiettivo_val == 0:
+            return numero(0)
+        # Il divisore viene generato dal suo schema con un valore non nullo;
+        # il dividendo si adegua per garantire il quoziente esatto. Così un
+        # divisore espanso resta un gruppo anche dopo il ricaricamento.
+        if tipo_numero == "interi":
+            valore_divisore = Fraction(random.randint(2, parametri["max_divisore"]))
+        else:
+            valore_divisore = _estrai_valore_frazionario(
+                max(2, parametri["max_den"]),
+                parametri["num_max"],
+                1,
+                escludi_zero=True,
+                preferisci_semplici=True,
+                includi_interi=False,
+            )
+        divisore_nodo = _genera_singolo_nodo_da_struttura(
+            schema.get("divisore", {"tipo": "termine"}),
+            valore_divisore,
+            tipo_numero,
+            max_den_globale,
+            mescola=mescola,
+            escludi_zero=escludi_zero,
+        )
+        dividendo_nodo = _genera_singolo_nodo_da_struttura(
+            schema.get("dividendo", {"tipo": "termine"}),
+            obiettivo_val * valore_divisore,
+            tipo_numero,
+            max_den_globale,
+            mescola=mescola,
+            escludi_zero=escludi_zero,
+        )
+        return divisione(dividendo_nodo, divisore_nodo)
+    if parametri["algoritmo"] in ("divisione_interi", "divisione") and obiettivo_val != 0:
+        if tipo_numero == "interi" and obiettivo_val.denominator == 1:
+            # Il nodo è stato configurato come divisione: il valore resta esatto,
+            # ma viene mostrato come operazione binaria ordinata.
+            divisore = random.randint(2, parametri["max_divisore"])
+            return divisione(numero(int(obiettivo_val) * divisore), numero(divisore))
+        if tipo_numero != "interi":
+            # In modalità frazioni si usano SEMPRE gli algoritmi frazionari,
+            # anche quando il valore è intero.
+            try:
+                return genera_divisione_frazioni(
+                    obiettivo_val,
+                    max_num=parametri["num_max"],
+                    max_den=parametri["max_den"],
+                )[0]
+            except ValueError:
+                pass
+    if tipo == "potenza":
+        return _genera_potenza_per_valore(obiettivo_val, parametri, tipo_numero)
+    if tipo == "segnato":
+        segno = -1 if int(schema.get("segno", 1)) < 0 else 1
+        interno = _genera_singolo_nodo_da_struttura(
+            schema.get("elemento", {"tipo": "termine"}),
+            -obiettivo_val if segno < 0 else obiettivo_val,
+            tipo_numero,
+            max_den_globale,
+            mescola=mescola,
+            escludi_zero=escludi_zero,
+        )
+        return segnato(segno, interno)
     return numero(obiettivo_val)
 
 
@@ -1299,7 +2210,7 @@ def genera_espressione_da_struttura(
     Restituisce:
         list[dict] - Vettore di nodi compatibile con ``metodi.calcoli`` e ``svolgimento``.
     """
-    if not isinstance(struttura, dict) or struttura.get("tipo") not in ("gruppo", "prodotto", "termine"):
+    if not isinstance(struttura, dict) or struttura.get("tipo") not in ("gruppo", "prodotto", "divisione", "potenza", "segnato", "termine"):
         raise ValueError("struttura AST non valida per la generazione.")
     if tipo_numero not in ("interi", "frazioni"):
         raise ValueError("Il tipo di numero deve essere 'interi' o 'frazioni'.")
@@ -1335,7 +2246,9 @@ def genera_espressione_da_struttura(
 
     tipo_radice = struttura.get("tipo")
     if tipo_radice == "gruppo":
-        if struttura.get("racchiudi_parentesi", False):
+        if struttura.get("racchiudi_parentesi", False) or int(
+            struttura.get("segno", 1)
+        ) < 0:
             return [
                 _genera_singolo_nodo_da_struttura(
                     struttura,

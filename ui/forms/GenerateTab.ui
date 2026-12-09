@@ -263,12 +263,15 @@
           <item>
            <widget class="QLabel" name="QLabel_1">
             <property name="text">
-             <string>Composizione</string>
+             <string>Trascina: sul vuoto = nuova posizione · su una scheda = alternativa</string>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
             </property>
            </widget>
           </item>
           <item>
-           <widget class="QListWidget" name="composition">
+           <widget class="AreaComposizioneVerifica" name="composition">
             <property name="sizePolicy">
              <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
               <horstretch>0</horstretch>
@@ -280,9 +283,6 @@
               <width>0</width>
               <height>180</height>
              </size>
-            </property>
-            <property name="selectionMode">
-             <enum>QAbstractItemView::SingleSelection</enum>
             </property>
            </widget>
           </item>
@@ -310,6 +310,11 @@
    <class>SplitterProporzionale</class>
    <extends>QSplitter</extends>
    <header>ui.disposizione_finestre</header>
+  </customwidget>
+  <customwidget>
+   <class>AreaComposizioneVerifica</class>
+   <extends>QScrollArea</extends>
+   <header>ui.widgets</header>
   </customwidget>
  </customwidgets>
  <resources />

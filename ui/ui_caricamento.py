@@ -25,18 +25,23 @@ _T = TypeVar("_T", bound=QWidget)
 
 def _registra(loader: QUiLoader) -> None:
     """Registra i widget personalizzati usati nei file .ui."""
-    from editor_grafico.catalogo import CatalogoDatiSolaLettura
     from PySide6.QtWebEngineWidgets import QWebEngineView
     from ui.disposizione_finestre import SplitterProporzionale
-    from ui.widgets import GroupBox, NamesSelector, NamesSelectorGenera, OutputSelector
+    from ui.widgets import (
+        AreaComposizioneVerifica,
+        GroupBox,
+        NamesSelector,
+        NamesSelectorGenera,
+        OutputSelector,
+    )
 
     for classe in (
         GroupBox,
         OutputSelector,
         NamesSelector,
         NamesSelectorGenera,
+        AreaComposizioneVerifica,
         SplitterProporzionale,
-        CatalogoDatiSolaLettura,
         QWebEngineView,
     ):
         loader.registerCustomWidget(classe)

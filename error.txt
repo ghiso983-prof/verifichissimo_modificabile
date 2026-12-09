@@ -1,0 +1,21 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "C:\Users\ghiso\AppData\Local\Programs\Python\Python312\Lib\unittest\__main__.py", line 18, in <module>
+    main(module=None)
+  File "C:\Users\ghiso\AppData\Local\Programs\Python\Python312\Lib\unittest\main.py", line 104, in __init__
+    self.parseArgs(argv)
+  File "C:\Users\ghiso\AppData\Local\Programs\Python\Python312\Lib\unittest\main.py", line 153, in parseArgs
+    self.createTests()
+  File "C:\Users\ghiso\AppData\Local\Programs\Python\Python312\Lib\unittest\main.py", line 164, in createTests
+    self.test = self.testLoader.loadTestsFromNames(self.testNames,
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\ghiso\AppData\Local\Programs\Python\Python312\Lib\unittest\loader.py", line 195, in loadTestsFromNames
+    suites = [self.loadTestsFromName(name, module) for name in names]
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\ghiso\AppData\Local\Programs\Python\Python312\Lib\unittest\loader.py", line 129, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\ghiso\OneDrive\Documents\verifichissimo\verifichissimo_modificabile\tests\test_algebra_tab.py", line 1
+    def test_selezione_multipla_e_divisione(self) -> None:
+IndentationError: unexpected indent

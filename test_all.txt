@@ -1,0 +1,7 @@
+﻿python : ...
+In riga:1 car:35
++ ... M='offscreen'; python -m unittest tests.test_algebra_tab 2>&1 | out-f ...
++                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (...:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 

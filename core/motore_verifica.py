@@ -60,11 +60,16 @@ def _format_punteggio(punteggio):
 def _riga_esercizio(numero, testo, punteggio=None):
     """Costruisce il testo dell'esercizio e, se presente, il punteggio a destra."""
     etichetta = _format_punteggio(punteggio)
+    numero_html = f"<span class='numero-esercizio'>{numero})&nbsp;</span>"
     if not etichetta:
-        return f"{numero}) {testo} " + _span("")
+        return (
+            "<div class='es-riga'>"
+            f"<span class='es-testo'>{numero_html}{testo}</span>"
+            "</div>"
+        )
     return (
         "<div class='es-riga'>"
-        f"<span class='es-testo'>{numero}) {testo}</span>"
+        f"<span class='es-testo'>{numero_html}{testo}</span>"
         f"<span class='es-punteggio'>{etichetta}</span>"
         "</div>"
     )
@@ -98,8 +103,9 @@ def _inizio_html(font_size, altezza_pagina=None, font_family="Segoe UI"):
         ".traes{color: white; font-size: 12px;}"
         ".bianco{margin: 0px 20px 0px 20px;}"
         ".es-blocco, .es-riga-testo { break-inside: avoid; page-break-inside: avoid; margin-bottom: 12px; }"
-        ".es-riga{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;}"
-        ".es-testo{flex:1;min-width:0;}"
+        ".numero-esercizio{white-space:nowrap;}"
+        ".es-riga,.quesito-row{display:flex;justify-content:space-between;align-items:baseline;width:100%;gap:12px;}"
+        ".es-testo{flex:1 1 auto;min-width:0;}"
         ".es-punteggio{white-space:nowrap;margin-left:10px;font-size:85%;font-weight:bold;}"
         "mtable{border-collapse:collapse;} "
         "mo[stretchy='true']{font-size:180%;}"

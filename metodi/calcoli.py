@@ -107,6 +107,72 @@ def prodotto(*fattori: dict) -> dict:
     return {"tipo": "prodotto", "fattori": [_copia_elemento(x) for x in fattori]}
 
 
+def divisione(dividendo: dict, divisore: dict) -> dict:
+    """Crea un nodo divisione binaria ordinata ``dividendo ÷ divisore``.
+
+    A differenza di prodotto e gruppo la divisione non è commutativa: il
+    dividendo e il divisore restano in posizioni fisse e lo svolgimento deve
+    risolverli nell'ordine corretto.
+
+    Parametri:
+        dividendo: dict - Nodo numerico o composto da dividere.
+        divisore: dict - Nodo numerico o composto per cui dividere.
+
+    Restituisce:
+        dict - Dizionario del tipo ``divisione``.
+
+    Esempio:
+        divisione(numero(12), numero(3)) restituisce 12 ÷ 3
+    """
+    return {
+        "tipo": "divisione",
+        "dividendo": _copia_elemento(dividendo),
+        "divisore": _copia_elemento(divisore),
+    }
+
+
+def segnato(segno: int, elemento: dict) -> dict:
+    """Avvolge un nodo con un segno esterno esplicito.
+
+    Distingue ``(-3)^2`` da ``-3^2``: nel primo caso il segno sta dentro la
+    base della potenza, nel secondo fuori.
+
+    Parametri:
+        segno: int - Segno esterno, positivo o negativo.
+        elemento: dict - Nodo a cui applicare il segno.
+
+    Restituisce:
+        dict - Nodo del tipo ``segnato``.
+    """
+    return {
+        "tipo": "segnato",
+        "segno": 1 if int(segno) >= 0 else -1,
+        "elemento": _copia_elemento(elemento),
+    }
+
+
+def potenza(base: dict, esponente: int) -> dict:
+    """Crea un nodo potenza ``base^esponente``.
+
+    L'esponente è un intero: positivo, oppure negativo quando la base è una
+    frazione (reciproco). Lo zero come esponente non è usato dai generatori.
+
+    Parametri:
+        base: dict - Nodo della base.
+        esponente: int - Esponente intero.
+
+    Restituisce:
+        dict - Nodo del tipo ``potenza``.
+    """
+    if isinstance(esponente, bool) or not isinstance(esponente, int):
+        raise TypeError("L'esponente della potenza deve essere un intero.")
+    return {
+        "tipo": "potenza",
+        "base": _copia_elemento(base),
+        "esponente": esponente,
+    }
+
+
 def gruppo(elementi: list[dict], segno: int = 1) -> dict:
     """Crea un gruppo di elementi con un segno esterno.
 
@@ -128,24 +194,30 @@ def gruppo(elementi: list[dict], segno: int = 1) -> dict:
 
 
 def monomio(coefficiente: int | Fraction, variabile: str = "x",
-            grado: int = 1) -> dict:
+            grado: int = 1, parti: dict[str, int] | None = None) -> dict:
     """Crea un nodo monomio letterale con coefficiente esatto.
 
     Il coefficiente resta un intero quando il denominatore è uno, altrimenti
     viene conservato come ``Fraction``; la parte letterale è descritta da
-    ``variabile`` e da ``grado`` (esponente intero non negativo).
+    ``variabile`` e da ``grado`` (esponente intero non negativo). Il parametro
+    opzionale ``parti`` consente monomi a più lettere, es. ``{"x": 2, "y": 1}``:
+    in quel caso ``variabile``/``grado`` restano come alias della prima lettera
+    per la retrocompatibilità, mentre la forma completa vive in ``parti``.
 
     Parametri:
         coefficiente: int | Fraction - Coefficiente numerico del monomio.
         variabile: str - Lettera del monomio (predefinita ``x``).
         grado: int - Esponente intero non negativo della lettera.
+        parti: dict[str, int] | None - Parti letterali complete; ``None``
+            conserva il formato storico a una sola lettera.
 
     Restituisce:
-        dict - Nodo del tipo ``monomio`` con ``coefficiente``, ``variabile``
-        e ``grado``.
+        dict - Nodo del tipo ``monomio`` con ``coefficiente``, ``variabile`` e
+        ``grado`` (più ``parti`` quando richiesto).
 
     Esempio:
         monomio(3, "x", 2) restituisce il monomio 3x².
+        monomio(2, parti={"x": 2, "y": 1}) restituisce 2x²y.
     """
     if isinstance(coefficiente, bool) or not isinstance(coefficiente, (int, Fraction)):
         raise TypeError("Il coefficiente del monomio deve essere int o Fraction.")
@@ -154,12 +226,26 @@ def monomio(coefficiente: int | Fraction, variabile: str = "x",
     if isinstance(grado, bool) or not isinstance(grado, int) or grado < 0:
         raise ValueError("Il grado del monomio deve essere un intero non negativo.")
     valore = Fraction(coefficiente)
-    return {
+    nodo = {
         "tipo": "monomio",
         "coefficiente": int(valore) if valore.denominator == 1 else valore,
         "variabile": variabile,
         "grado": grado,
     }
+    if parti is not None:
+        if not isinstance(parti, dict):
+            raise TypeError("parti deve essere un dizionario lettera -> esponente.")
+        pulite = {
+            str(lettera): int(esponente)
+            for lettera, esponente in parti.items()
+            if int(esponente) > 0
+        }
+        if pulite:
+            nodo["parti"] = dict(sorted(pulite.items()))
+            prima = sorted(pulite)[0]
+            nodo["variabile"] = prima
+            nodo["grado"] = pulite[prima]
+    return nodo
 
 
 def polinomio(termini: list[dict], variabile: str = "x") -> dict:
@@ -209,6 +295,12 @@ def _copia_elemento(x: dict) -> dict:
         )
     elif tipo == "prodotto":
         copia = prodotto(*x["fattori"])
+    elif tipo == "divisione":
+        copia = divisione(x["dividendo"], x["divisore"])
+    elif tipo == "potenza":
+        copia = potenza(x["base"], int(x.get("esponente", 1)))
+    elif tipo == "segnato":
+        copia = segnato(int(x.get("segno", 1)), x["elemento"])
     elif tipo == "gruppo":
         copia = gruppo(x["elementi"], x.get("segno", 1))
     elif tipo == "monomio":
@@ -216,6 +308,7 @@ def _copia_elemento(x: dict) -> dict:
             x.get("coefficiente", 0),
             x.get("variabile", "x"),
             int(x.get("grado", 0)),
+            parti=x.get("parti"),
         )
     elif tipo == "polinomio":
         copia = polinomio(x.get("termini", []), x.get("variabile", "x"))
@@ -267,6 +360,22 @@ def _valore_intero_elemento(x: object) -> int | Fraction:
             valore = Fraction(1)
             for fattore in x["fattori"]:
                 valore = valore * _valore_intero_elemento(fattore)
+        elif tipo == "divisione":
+            dividendo = Fraction(_valore_intero_elemento(x["dividendo"]))
+            divisore = Fraction(_valore_intero_elemento(x["divisore"]))
+            if divisore == 0:
+                raise ZeroDivisionError("Divisione per zero.")
+            valore = dividendo / divisore
+        elif tipo == "potenza":
+            base = Fraction(_valore_intero_elemento(x["base"]))
+            esponente = int(x.get("esponente", 1))
+            if base == 0 and esponente < 0:
+                raise ZeroDivisionError("Potenza con base zero ed esponente negativo.")
+            valore = base ** esponente
+        elif tipo == "segnato":
+            valore = Fraction(int(x.get("segno", 1))) * Fraction(
+                _valore_intero_elemento(x["elemento"])
+            )
         elif tipo == "gruppo":
             valore = calcolo_totale(x["elementi"])
             if x.get("segno", 1) < 0:

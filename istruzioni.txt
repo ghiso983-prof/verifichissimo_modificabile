@@ -1,0 +1,730 @@
+# SPECIFICA — Algoritmo di generazione inversa delle moltiplicazioni algebriche
+
+## 1. Obiettivo generale
+
+Realizzare un algoritmo che, partendo da un polinomio già generato e da alcuni suoi monomi selezionati dall'utente, trasformi i monomi selezionati in una moltiplicazione tra parentesi.
+
+L'obiettivo è ottenere espressioni algebriche che contengano moltiplicazioni tra polinomi, mantenendo esattamente invariato il risultato iniziale.
+
+L'algoritmo deve cercare di costruire le parentesi in modo da produrre prodotti incrociati simili ai monomi non selezionati, così da poterli assorbire algebricamente senza aumentare inutilmente il numero dei termini dell'espressione.
+
+Non si tratta di una semplice fattorizzazione: si tratta di una generazione inversa con ricerca delle scomposizioni più convenienti e compensazione dei prodotti incrociati.
+
+**VINCOLO ASSOLUTO: il risultato algebrico finale deve essere sempre identico al polinomio di partenza.**
+
+Nessuna ottimizzazione può violare questo vincolo.
+
+---
+
+## 2. Tipologie di selezione e strutture da generare
+
+L'utente seleziona monomi appartenenti al polinomio originale.
+
+I monomi selezionati devono diventare i prodotti diretti tra i fattori delle parentesi.
+
+Le strutture ammesse sono le seguenti.
+
+### A. Selezione di un solo monomio: struttura 2×1
+
+Si genera una parentesi con due monomi e una parentesi con un solo monomio.
+
+Esempio:
+
+Monomio selezionato:
+
+6ab
+
+Una possibile scomposizione è:
+
+6ab = 2a · 3b
+
+Si può generare:
+
+(2a + 3c) · 3b
+
+Sviluppando:
+
+6ab + 9bc
+
+Il termine 6ab è quello selezionato. Il termine 9bc è un prodotto incrociato indesiderato, che deve essere compensato.
+
+### B. Selezione di due monomi: struttura 2×2
+
+Si generano due parentesi contenenti due monomi ciascuna.
+
+I due prodotti diretti devono corrispondere esattamente ai due monomi selezionati.
+
+Esempio:
+
+Monomi selezionati:
+
+4ab + 6cd
+
+Possibile scomposizione:
+
+4ab = 2a · 2b
+
+6cd = 3c · 2d
+
+Parentesi:
+
+(2a + 3c)(2b + 2d)
+
+Sviluppo:
+
+4ab + 4ad + 6bc + 6cd
+
+I prodotti diretti sono 4ab e 6cd.
+
+I prodotti incrociati sono 4ad e 6bc.
+
+### C. Selezione di tre monomi: struttura 3×2
+
+Si genera una parentesi con tre monomi e una parentesi con due monomi.
+
+Esempio:
+
+Monomi selezionati:
+
+4ab + 6cd + 8ef
+
+Possibile scomposizione:
+
+4ab = 2a · 2b
+
+6cd = 3c · 2d
+
+8ef = 4e · 2f
+
+Parentesi:
+
+(2a + 3c + 4e)(2b + 2d)
+
+Sviluppo:
+
+4ab + 4ad + 6bc + 6cd + 8be + 8de
+
+I prodotti diretti sono:
+
+4ab, 6cd, 8ef
+
+I prodotti incrociati sono:
+
+4ad, 6bc, 8be, 8de
+
+ATTENZIONE: nella costruzione 3×2 devono essere presenti tre prodotti diretti e tre prodotti incrociati soltanto se la struttura e gli abbinamenti sono quelli definiti per la generazione. In particolare, ogni coppia di fattori deve essere conteggiata una sola volta e la verifica deve considerare tutti i prodotti effettivi dello sviluppo.
+
+---
+
+## 3. Regole per i monomi selezionabili
+
+- Si possono selezionare al massimo tre monomi.
+- I monomi selezionati non devono essere simili tra loro.
+- Due monomi sono simili quando hanno la stessa parte letterale, con gli stessi esponenti.
+- Non è sufficiente confrontare le stringhe: bisogna confrontare la struttura matematica dei monomi.
+- I monomi selezionati devono essere riprodotti come prodotti diretti, senza modificarne il valore.
+
+I monomi non selezionati devono rimanere parte del polinomio e non possono essere eliminati arbitrariamente.
+
+---
+
+## 4. Il problema principale: ottimizzare i prodotti incrociati
+
+Questa è la parte più importante dell'algoritmo.
+
+Le scomposizioni dei monomi selezionati possono essere diverse.
+
+L'algoritmo non deve scegliere casualmente una scomposizione e limitarsi a correggere tutti i prodotti incrociati successivamente.
+
+Deve invece cercare le scomposizioni che producono prodotti incrociati simili ai monomi già presenti nel polinomio originale ma non selezionati.
+
+L'obiettivo è fare in modo che i prodotti incrociati possano essere assorbiti dai monomi non selezionati, combinandosi algebricamente con essi.
+
+In questo modo non aumenta inutilmente il numero dei termini dell'espressione.
+
+### Regola di scelta dei monomi da abbinare
+
+Per ciascun prodotto incrociato, l'algoritmo deve cercare un monomio non selezionato con la stessa parte letterale.
+
+La priorità è:
+
+**PRIMA PRIORITÀ**
+
+Cercare un monomio con:
+- segno opposto rispetto al prodotto incrociato;
+- valore assoluto del coefficiente maggiore.
+
+**SECONDA PRIORITÀ**
+
+Se non esiste un candidato della prima categoria, cercare un monomio con:
+- lo stesso segno del prodotto incrociato;
+- valore assoluto del coefficiente minore.
+
+La seconda categoria è quindi una scelta subordinata alla prima.
+
+Non bisogna sommare indiscriminatamente tutti i prodotti incrociati tra loro.
+
+Ogni prodotto incrociato deve essere valutato separatamente, cercando il miglior abbinamento possibile con i monomi non selezionati.
+
+Quando ci sono più prodotti incrociati e più candidati, l'algoritmo deve valutare globalmente gli abbinamenti, evitando di utilizzare arbitrariamente lo stesso monomio più volte.
+
+Se non esistono abbinamenti utili, il prodotto incrociato viene compensato mediante un termine correttivo.
+
+---
+
+## 5. Esempio 1 — Un monomio selezionato, termine di segno opposto e valore assoluto maggiore
+
+Polinomio iniziale:
+
+6ab - 12bc + 5d
+
+Monomio selezionato:
+
+6ab
+
+Possibile scomposizione:
+
+(2a + 3c) · 3b
+
+Sviluppo:
+
+6ab + 9bc
+
+Il prodotto incrociato è:
+
++9bc
+
+Nel polinomio originale esiste:
+
+-12bc
+
+Il termine ha:
+- stessa parte letterale;
+- segno opposto;
+- valore assoluto maggiore.
+
+È quindi un candidato della prima priorità.
+
+Per conservare il risultato originale, il coefficiente del termine esterno deve essere:
+
+-12 - 9 = -21
+
+Espressione finale:
+
+(2a + 3c) · 3b - 21bc + 5d
+
+Verifica:
+
+6ab + 9bc - 21bc + 5d
+
+= 6ab - 12bc + 5d
+
+Il risultato è identico all'originale.
+
+---
+
+## 6. Esempio 2 — Un monomio selezionato, termine dello stesso segno e valore assoluto minore
+
+Polinomio iniziale:
+
+6ab + 5bc + 2d
+
+Monomio selezionato:
+
+6ab
+
+Scomposizione:
+
+(2a + 3c) · 3b
+
+Sviluppo:
+
+6ab + 9bc
+
+Il prodotto incrociato è:
+
++9bc
+
+Nel polinomio originale esiste:
+
++5bc
+
+Non esiste un candidato di segno opposto e valore assoluto maggiore.
+
+Esiste invece un candidato dello stesso segno e con valore assoluto minore.
+
+Si applica quindi la seconda priorità.
+
+Il coefficiente esterno necessario è:
+
+5 - 9 = -4
+
+Espressione finale:
+
+(2a + 3c) · 3b - 4bc + 2d
+
+Verifica:
+
+6ab + 9bc - 4bc + 2d
+
+= 6ab + 5bc + 2d
+
+---
+
+## 7. Esempio 3 — Nessun monomio adatto all'assorbimento
+
+Polinomio iniziale:
+
+6ab + 12bc + 5d
+
+Monomio selezionato:
+
+6ab
+
+Scomposizione:
+
+(2a + 3c) · 3b
+
+Sviluppo:
+
+6ab + 9bc
+
+Il prodotto incrociato è +9bc.
+
+Il termine non selezionato è +12bc.
+
+Non è un candidato della prima priorità perché non ha segno opposto.
+
+Non è un candidato della seconda priorità perché ha valore assoluto maggiore.
+
+Non esistono quindi candidati che rispettino le due priorità.
+
+L'algoritmo può comunque produrre una generazione matematicamente corretta:
+
+6ab + 9bc + 3bc + 5d
+
+Espressione:
+
+(2a + 3c) · 3b + 3bc + 5d
+
+Verifica:
+
+6ab + 12bc + 5d
+
+Il numero dei termini non viene artificialmente aumentato: i termini simili sono raccolti.
+
+---
+
+## 8. Esempio 4 — Due monomi selezionati e due prodotti incrociati
+
+Polinomio iniziale:
+
+4ab + 6cd - 7ad + 3bc
+
+Monomi selezionati:
+
+4ab e 6cd
+
+Parentesi:
+
+(2a + 3c)(2b + 2d)
+
+Sviluppo:
+
+4ab + 4ad + 6bc + 6cd
+
+Prodotti incrociati:
+
++4ad
+
++6bc
+
+Valutazione del primo prodotto incrociato:
+
++4ad
+
+Nel polinomio esiste -7ad.
+
+È di segno opposto e ha valore assoluto maggiore.
+
+Prima priorità soddisfatta.
+
+Il coefficiente esterno necessario è:
+
+-7 - 4 = -11
+
+Valutazione del secondo prodotto incrociato:
+
++6bc
+
+Nel polinomio esiste +3bc.
+
+È dello stesso segno e ha valore assoluto minore.
+
+Seconda priorità soddisfatta.
+
+Il coefficiente esterno necessario è:
+
+3 - 6 = -3
+
+Espressione finale:
+
+(2a + 3c)(2b + 2d) - 11ad - 3bc
+
+Verifica:
+
+4ab + 4ad + 6bc + 6cd - 11ad - 3bc
+
+= 4ab + 6cd - 7ad + 3bc
+
+Il polinomio originale è conservato.
+
+---
+
+## 9. Esempio 5 — Tre monomi selezionati e più prodotti incrociati
+
+Polinomio iniziale:
+
+4ab + 6cd + 8ef - 9ad + 2bc + 5be + 7cf
+
+Monomi selezionati:
+
+4ab, 6cd, 8ef
+
+Possibile scomposizione:
+
+(2a + 3c + 4e)(2b + 2d)
+
+Sviluppo:
+
+4ab + 4ad + 6bc + 6cd + 8be + 8de
+
+Prodotti diretti:
+
+4ab, 6cd, 8ef
+
+Prodotti incrociati effettivi:
+
+4ad, 6bc, 4eb, 8ed
+
+ATTENZIONE: la rappresentazione dei fattori deve essere costruita in modo che i prodotti diretti corrispondano esattamente ai monomi selezionati. La verifica deve sempre derivare dallo sviluppo reale delle parentesi, senza assumere che prodotti non presenti siano stati generati.
+
+Per i prodotti incrociati:
+- 4ad può essere abbinato a -9ad, prima priorità;
+- 6bc può essere abbinato a +2bc, seconda priorità;
+- gli altri prodotti incrociati devono essere valutati singolarmente;
+- se non trovano candidati compatibili, devono essere compensati.
+
+L'espressione finale deve conservare tutti i termini del polinomio originale, compresi quelli non coinvolti nelle parentesi.
+
+---
+
+## 10. Esempio 6 — Monomi con la stessa parte letterale e prodotti incrociati coincidenti
+
+Considerare:
+
+(a + b)(a - b)
+
+Sviluppo:
+
+a² - ab + ab - b²
+
+I due prodotti incrociati sono opposti e si annullano.
+
+L'algoritmo deve riconoscere l'annullamento ed evitare di introdurre correttivi inutili.
+
+La raccolta dei termini simili deve avvenire prima di stabilire quali correzioni siano necessarie.
+
+Un altro caso da gestire è quello in cui due prodotti incrociati hanno la stessa parte letterale e lo stesso segno: in quel caso i loro contributi devono essere conteggiati correttamente, senza perdere coefficienti.
+
+---
+
+## 11. Esempio 7 — Monomi con esponenti differenti
+
+Polinomio iniziale:
+
+4a³ + 5a⁵ - 3a² + a⁴
+
+Monomi selezionati:
+
+4a³ e 5a⁵
+
+Una possibile scomposizione:
+
+4a³ = 2a · 2a²
+
+5a⁵ = a² · 5a³
+
+Parentesi:
+
+(2a + a²)(2a² + 5a³)
+
+Sviluppo:
+
+4a³ + 10a⁴ + 2a⁴ + 5a⁵
+
+I prodotti incrociati hanno entrambi parte letterale a⁴.
+
+Il monomio non selezionato a⁴ è quindi compatibile con entrambi.
+
+L'algoritmo deve valutare separatamente i due abbinamenti e poi gestire correttamente il coefficiente complessivo, senza perdere o duplicare contributi.
+
+La forma finale deve essere verificata sviluppando tutto e confrontandola con:
+
+4a³ + 5a⁵ - 3a² + a⁴
+
+Questo esempio serve anche a verificare che l'algoritmo sappia lavorare con esponenti diversi e non soltanto con monomi di grado uguale.
+
+---
+
+## 12. Esempio 8 — Modalità frazionaria
+
+Polinomio iniziale:
+
+(1/2)ab + (3/4)cd - (3/4)ad + (1/4)bc
+
+Monomi selezionati:
+
+(1/2)ab e (3/4)cd
+
+Scomposizione:
+
+(1/2)ab = (1/2)a · b
+
+(3/4)cd = (3/4)c · d
+
+Parentesi:
+
+((1/2)a + (3/4)c)(b + d)
+
+Sviluppo:
+
+(1/2)ab + (1/2)ad + (3/4)bc + (3/4)cd
+
+Prodotti incrociati:
+
+(1/2)ad
+
+(3/4)bc
+
+Nel polinomio originale:
+- per ad esiste -(3/4)ad, di segno opposto e valore assoluto maggiore;
+- per bc esiste +(1/4)bc, dello stesso segno e valore assoluto minore.
+
+Correttivi necessari:
+
+ad: -3/4 - 1/2 = -5/4
+
+bc: 1/4 - 3/4 = -1/2
+
+Espressione finale:
+
+((1/2)a + (3/4)c)(b + d) - (5/4)ad - (1/2)bc
+
+Verificare lo sviluppo esatto.
+
+---
+
+## 13. Vincolo assoluto: non mischiare interi e frazioni
+
+Il generatore deve rispettare rigorosamente la tipologia numerica dell'esercizio.
+
+Esistono due modalità distinte:
+
+**Modalità intera**
+- coefficienti interi;
+- fattori con coefficienti interi;
+- correttivi con coefficienti interi.
+
+**Modalità frazionaria**
+- coefficienti frazionari;
+- fattori con coefficienti frazionari;
+- correttivi con coefficienti frazionari.
+
+Non mescolare mai interi e frazioni nella stessa generazione.
+
+Non convertire arbitrariamente un esercizio intero in frazionario o viceversa.
+
+La modalità deve essere ereditata dall'esercizio originale.
+
+---
+
+## 14. Scomposizione delle parti letterali
+
+L'algoritmo deve scomporre anche le parti letterali.
+
+Esempi:
+
+a³ = a · a²
+
+a⁵ = a² · a³
+
+a²b³ = ab · ab²
+
+a⁴b² = a²b · a²b
+
+La somma degli esponenti dei fattori deve sempre coincidere con l'esponente del monomio selezionato.
+
+La scelta delle scomposizioni deve considerare anche la possibilità di generare prodotti incrociati simili ai monomi non selezionati.
+
+Non limitarsi a una sola scomposizione possibile.
+
+---
+
+## 15. Ricerca e ottimizzazione
+
+L'algoritmo deve effettuare una ricerca tra diverse scomposizioni possibili.
+
+Non è necessario provare tutte le combinazioni matematicamente possibili, ma è necessario implementare una ricerca controllata, con un limite massimo di tentativi.
+
+Per ogni scomposizione:
+
+1. Costruire le parentesi.
+2. Svilupparle simbolicamente.
+3. Separare i prodotti diretti dai prodotti incrociati.
+4. Individuare i monomi non selezionati compatibili con ciascun prodotto incrociato.
+5. Applicare le due priorità di abbinamento.
+6. Valutare gli abbinamenti globalmente.
+7. Calcolare i correttivi necessari.
+8. Contare i termini finali.
+9. Verificare l'identità con il polinomio originale.
+
+### Criteri di valutazione
+
+La ricerca deve privilegiare, in quest'ordine:
+
+1. Correttezza matematica assoluta.
+2. Massimo numero di prodotti incrociati assorbiti secondo le due priorità.
+3. Massima riduzione del numero di termini correttivi distinti.
+4. Minore numero di termini nell'espressione finale.
+5. Scomposizioni dei coefficienti più semplici.
+6. Scomposizioni letterali più semplici.
+7. Varietà delle espressioni generate.
+
+La ricerca non deve diventare infinita.
+
+Se non trova una soluzione soddisfacente entro il limite stabilito, può restituire una generazione meno ottimizzata ma matematicamente corretta.
+
+Se non trova alcuna generazione valida, deve segnalare il fallimento senza restituire un'espressione incompleta o alterata.
+
+---
+
+## 16. Verifica matematica obbligatoria
+
+Ogni espressione generata deve essere verificata indipendentemente.
+
+Procedura:
+
+1. Sviluppare tutte le parentesi.
+2. Calcolare tutti i prodotti.
+3. Raccogliere i monomi simili.
+4. Sommare esattamente i coefficienti.
+5. Applicare tutti i correttivi.
+6. Confrontare il risultato con il polinomio originale.
+
+Il confronto deve essere simbolico ed esatto.
+
+Non usare approssimazioni numeriche.
+
+Il confronto deve avvenire mediante una rappresentazione strutturata dei monomi, confrontando:
+- parte letterale;
+- esponenti;
+- coefficienti esatti.
+
+La verifica deve accertare che ogni coefficiente del polinomio finale sia identico al corrispondente coefficiente del polinomio iniziale.
+
+**Se anche un solo coefficiente o esponente è differente, la generazione deve essere scartata.**
+
+---
+
+## 17. Casi particolari da gestire
+
+L'algoritmo deve gestire:
+
+- coefficienti negativi;
+- coefficienti primi;
+- coefficienti che non ammettono una scomposizione intera conveniente;
+- monomi con più lettere;
+- esponenti differenti;
+- prodotti incrociati coincidenti;
+- prodotti incrociati simili tra loro;
+- prodotti incrociati che si annullano;
+- coefficienti che diventano zero dopo la raccolta;
+- più monomi non selezionati simili al medesimo prodotto incrociato;
+- assenza di candidati compatibili;
+- impossibilità di trovare una scomposizione valida;
+- termini correttivi che diventano nulli e devono essere eliminati.
+
+Non introdurre termini inutili e non mantenere termini con coefficiente zero.
+
+---
+
+## 18. Indicazioni per l'integrazione in Verifichissimo
+
+Prima di intervenire sul codice:
+
+- Leggere le linee guida presenti in docs_ai.
+- Esaminare il sistema esistente di rappresentazione dei monomi e dei polinomi.
+- Individuare le strutture matematiche già disponibili.
+- Riutilizzare le rappresentazioni e le funzioni esistenti, evitando duplicazioni.
+- Non modificare altri algoritmi di generazione o risoluzione.
+- Non effettuare refactoring generale.
+- Non alterare le librerie già funzionanti.
+
+L'algoritmo deve essere integrato nel sistema esistente rispettandone le convenzioni.
+
+La generazione delle espressioni deve rimanere distinta dalla verifica matematica.
+
+---
+
+## 19. Collaudo richiesto
+
+Prima di considerare concluso il lavoro, eseguire test automatici per:
+
+1. Selezione di un monomio (2×1).
+2. Selezione di due monomi (2×2).
+3. Selezione di tre monomi (3×2).
+4. Prodotti incrociati con candidati di prima priorità.
+5. Prodotti incrociati con candidati di seconda priorità.
+6. Prodotti incrociati senza candidati compatibili.
+7. Prodotti incrociati coincidenti.
+8. Prodotti incrociati che si annullano.
+9. Monomi con più lettere.
+10. Monomi con esponenti differenti.
+11. Modalità intera.
+12. Modalità frazionaria.
+13. Coefficienti negativi.
+14. Impossibilità di una scomposizione valida.
+15. Ripetizione di generazioni con differenti scelte casuali.
+
+Per ogni test salvare:
+- polinomio originale;
+- monomi selezionati;
+- fattori generati;
+- prodotti diretti;
+- prodotti incrociati;
+- abbinamenti effettuati;
+- correttivi;
+- sviluppo finale;
+- esito della verifica simbolica.
+
+---
+
+## 20. Principio conclusivo da non violare
+
+L'obiettivo non è ottenere una moltiplicazione a qualsiasi costo.
+
+L'obiettivo è ottenere la migliore trasformazione possibile del polinomio originale in un'espressione contenente una moltiplicazione tra parentesi.
+
+La scelta dei fattori deve essere ottimizzata per assorbire i prodotti incrociati nei monomi non selezionati, secondo le priorità definite.
+
+Ma la regola fondamentale rimane:
+
+**DOPO QUALSIASI GENERAZIONE, LO SVILUPPO COMPLETO DEVE RESTITUIRE ESATTAMENTE IL POLINOMIO ORIGINALE.**
+
+La forma può cambiare. Il risultato matematico non deve mai cambiare.
+
+una volta finito fai una serie di test generando delle librerie che testano si algebra che aritmetica sia interi che frazioni…. genera venti esercizi di media difficoltà che provino un po' tutti gli algoritmi e controlla i calcoli se giusti. alla fine salvami il pdf generato da testa librerie con quella libreria sul desktop. così lo passo a ai esterne per un ulteriore controllo. dieci esercizi per tipo grazie…. on utilizzare lo algoritmo di generazione di potenze nelle frazioni perché non funziona per un cazzo.
+invece crea un documento txt passami i codici degli algoritmi di generazione e risoluzione e come funziona il vettore espressioni per algebra e aritmetica così faccio un controllo incrociato su altre ai…. anche questo file.
+anche lì i test vari devono avere parentesi annidiate e testare tutti gli algoritmi. singolarmente ed anche presi a caso uno ad uno nel senso che genero una espressione in cui uso solo lo algoritmo 1 per risolvere fino alla soluzione, poi una con il 2 una col 3 ecc e poi una seleziona do a caso uno dei solutori fino alla soluzione finale in cui posso selezionare solutori diversi per ogni passaggio. Genera almeno dieci esercizi diversi per ogni test.quindi sono 10 esercizi per  modalità diverse aritmetica interi 10*(numero algoritimi di risoluzione per aritemtica interi+1), aritmetica frazionialgebra 10*(numero di algoritmi+1) idem per algebra frazioni e interi....
+il più uno è la modalità di risoluzione mista, ovvero che seleziona un modo di risolvere a caso fino ad arrivare alla soluzione.

@@ -125,6 +125,14 @@ def _segno_valore(x: Any) -> int:
             return -1 if segno < 0 else 1
         if tipo == "gruppo":
             return -1 if int(x.get("segno", 1)) < 0 else 1
+        if tipo == "segnato":
+            return int(x.get("segno", 1)) * _segno_valore(x.get("elemento", {}))
+        if tipo == "potenza":
+            esponente = int(x.get("esponente", 0))
+            segno_base = _segno_valore(x.get("base", {}))
+            if segno_base < 0 and esponente % 2 != 0:
+                return -1
+            return 1
     if isinstance(x, int) and not isinstance(x, bool):
         return -1 if x < 0 else 1
     return 1
@@ -167,22 +175,28 @@ def _mostra_parte_letterale(variabile: str, grado: int) -> str:
 def _mostra_monomio(x: dict) -> tuple[int, str]:
     """Rende un monomio; restituisce segno e corpo senza il segno iniziale."""
     coefficiente = Fraction(x.get("coefficiente", 0))
-    grado = int(x.get("grado", 0))
-    variabile = str(x.get("variabile", "x"))
+    if coefficiente == 0:
+        return 1, mn(0)
     segno = -1 if coefficiente < 0 else 1
     assoluto = abs(coefficiente)
-    parti: list[str] = []
-    if grado == 0 or assoluto != 1:
-        parti.append(mn(assoluto))
-    letterale = _mostra_parte_letterale(variabile, grado)
-    if letterale:
-        parti.append(letterale)
-    if len(parti) > 1:
-        corpo = mo("⋅").join(parti)
-    elif parti:
-        corpo = parti[0]
+    parti_letterali: list[str] = []
+    if isinstance(x.get("parti"), dict) and x["parti"]:
+        for lettera, esponente in sorted(dict(x["parti"]).items()):
+            resa = _mostra_parte_letterale(str(lettera), int(esponente))
+            if resa:
+                parti_letterali.append(resa)
     else:
-        corpo = mn(0)
+        grado = int(x.get("grado", 0))
+        variabile = str(x.get("variabile", "x"))
+        resa = _mostra_parte_letterale(variabile, grado)
+        if resa:
+            parti_letterali.append(resa)
+    parti: list[str] = []
+    if not parti_letterali or assoluto != 1:
+        parti.append(mn(assoluto))
+    parti.extend(parti_letterali)
+    # Notazione algebrica compatta: 2ab, a²b, senza segno di moltiplicazione.
+    corpo = "".join(parti) if parti else mn(0)
     return segno, corpo
 
 
@@ -219,6 +233,13 @@ def _mostra_prodotto(x: dict) -> str:
         elif tipo == "prodotto":
             resa = _mostra_prodotto(fattore)
             parti.append(barrato(resa) if fattore.get("barrato") else resa)
+        elif tipo == "divisione":
+            parti.append(parentesi(_mostra_divisione(fattore)))
+        elif tipo in ("potenza", "segnato"):
+            resa = mostra_espressione([fattore], contenitore=False)
+            if _segno_valore(fattore) < 0:
+                resa = parentesi(resa)
+            parti.append(resa)
         elif tipo == "monomio":
             segno, resa = _mostra_monomio(fattore)
             if indice > 0 and segno < 0:
@@ -242,6 +263,56 @@ def _mostra_gruppo(x: dict) -> str:
     corpo = mostra_espressione(x["elementi"], contenitore=False)
     corpo = (mo("−") if x.get("segno", 1) < 0 else "") + parentesi(corpo)
     return barrato(corpo) if x.get("barrato") else corpo
+
+
+def _mostra_operando_divisione(x: dict) -> str:
+    """Rende un operando di divisione, con parentesi se non è atomico."""
+    corpo = mostra_espressione([x], contenitore=False)
+    tipo = x.get("tipo")
+    if tipo in ("numero", "frac", "monomio", "gruppo"):
+        return corpo
+    return parentesi(corpo)
+
+
+def _mostra_divisione(x: dict) -> str:
+    """Rende un nodo divisione binaria ordinata ``a ÷ b``."""
+    return (
+        _mostra_operando_divisione(x["dividendo"])
+        + mo("÷")
+        + _mostra_operando_divisione(x["divisore"])
+    )
+
+
+def _mostra_operando_potenza(x: dict) -> str:
+    """Rende la base di una potenza, parentesizzata se non è atomica."""
+    corpo = mostra_espressione([x], contenitore=False)
+    tipo = x.get("tipo")
+    if tipo == "gruppo":
+        return corpo
+    if tipo == "numero" and _segno_valore(x) > 0:
+        return corpo
+    if tipo == "monomio":
+        coefficiente = Fraction(x.get("coefficiente", 0))
+        parti = x.get("parti")
+        if parti:
+            esponenti = [int(v) for v in dict(parti).values() if int(v)]
+        else:
+            esponenti = [int(x.get("grado", 0))] if int(x.get("grado", 0)) else []
+        if abs(coefficiente) == 1 and len(esponenti) == 1 and esponenti[0] == 1:
+            return corpo
+    return riga(parentesi(corpo))
+
+
+def _mostra_potenza(x: dict) -> str:
+    """Rende ``base^esponente`` con esponente intero anche negativo."""
+    esponente = int(x.get("esponente", 1))
+    resa_esponente = (mo("−") if esponente < 0 else "") + mn(abs(esponente))
+    return (
+        "<msup>"
+        + _mostra_operando_potenza(x.get("base", {}))
+        + resa_esponente
+        + "</msup>"
+    )
 
 
 def mostra_espressione(vettore: list[dict], contenitore: bool = True) -> str:
@@ -273,6 +344,15 @@ def mostra_espressione(vettore: list[dict], contenitore: bool = True) -> str:
         elif tipo == "prodotto":
             segno = 1
             corpo = _mostra_prodotto(x)
+        elif tipo == "divisione":
+            segno = 1
+            corpo = _mostra_divisione(x)
+        elif tipo == "potenza":
+            segno = 1
+            corpo = _mostra_potenza(x)
+        elif tipo == "segnato":
+            segno = int(x.get("segno", 1))
+            corpo = mostra_espressione([x.get("elemento", {})], contenitore=False)
         elif tipo == "monomio":
             segno, corpo = _mostra_monomio(x)
         elif tipo == "polinomio":

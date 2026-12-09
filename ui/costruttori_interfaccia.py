@@ -31,7 +31,7 @@ class InterfacciaCostruita:
 
 
 def costruisci_pagine(services) -> InterfacciaCostruita:
-    """Crea le otto pagine effettive senza avviare alcuna generazione."""
+    """Crea le pagine effettive senza avviare alcuna generazione."""
 
     # Import differito: ui.main_window importa questo modulo a sua volta.
     from ui.classes_tab import ClassesTab
@@ -42,7 +42,6 @@ def costruisci_pagine(services) -> InterfacciaCostruita:
         LevelsTab,
         LibrariesTab,
         MeasuresTab,
-        ModifyTab,
         TestLibraryTab,
         area_scorrevole,
     )
@@ -56,7 +55,6 @@ def costruisci_pagine(services) -> InterfacciaCostruita:
         "gestisci_classi": ClassesTab(services),
         "gestisci_misure": MeasuresTab(services),
         "librerie_ia": LibrariesTab(services),
-        "modifica_generale": ModifyTab(services),
     }
 
     widgets: dict[str, QWidget] = {}

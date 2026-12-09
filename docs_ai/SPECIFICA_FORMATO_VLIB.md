@@ -119,6 +119,15 @@ Schema ricorsivo dei nodi in `struttura_ast`:
       "parametri": { ... },
   }
   ```
+- **Nodo `"divisione"`** (divisione binaria ordinata, priorità pari al prodotto):
+  ```python
+  {
+      "tipo": "divisione",
+      "dividendo": { ... },        # Schema del primo operando
+      "divisore": { ... },         # Schema del secondo operando (mai zero)
+      "parametri": { ... },
+  }
+  ```
 - **Nodo `"termine"`**:
   ```python
   {"tipo": "termine"}
@@ -211,8 +220,8 @@ Le opzioni sono applicate esclusivamente all'HTML già generato da `Impaginazion
 | Intestazione verifica | `Verifica N. n` oppure nome alunno | Il numero compare in modalità numerazione; con classe e assegnazione «per nome» compare l'alunno. Nessun titolo generico. |
 | Numerazione esercizi | `1)`, `2)`, ... | Il numero resta sulla stessa riga del quesito (`white-space: nowrap`). |
 | Riga esercizio | Flexbox | Numero, espressione e punteggio sulla stessa riga (`align-items: baseline`); i `<p>` interni al testo diventano inline. |
-| Auto-fit font | automatico | Se un esercizio eccede la larghezza utile, il font scende progressivamente (fino a 10px nell'anteprima) senza spezzare la formula né generare errore. Nella stampa si parte dal font scelto dall'utente e lo si riduce in proporzione all'occupazione (minimo 11px), senza mai aumentarlo. |
-| Riempimento pagina | automatico | `verifiche_per_pagina` è calcolato da `analizza_spazio()`: più verifiche brevi condividono lo stesso foglio, una verifica lunga occupa da sola la pagina. Nessuna verifica viene mai spezzata o tagliata tra due pagine. |
+| Auto-fit font | nessuno | Il font è esclusivamente quello scelto dall'utente (8-72): non viene mai ridotto automaticamente. In «Ottimizzata» lo script decide solo 2 colonne / 1 colonna in base alla larghezza minima degli esercizi. |
+| Riempimento pagina | automatico | Le verifiche brevi condividono il foglio (spaziatura minima tra verifiche); una verifica che non entra viene spostata intera. Solo se una verifica supera da sola una pagina intera i suoi esercizi scorrono sulle pagine successive sempre interi, mai spezzati, e la verifica dopo riparte da una pagina nuova. |
 | Fedeltà anteprima/PDF | stesso CSS | Anteprima e stampa condividono `_inizio_html`, la spaziatura `margin-bottom: 12px`, il font scelto nella UI e la riga Flexbox `.es-riga`/`.quesito-row`; l'anteprima è generata da `_costruisci_html_unico_pdf()` come il PDF. |
 | Foglio di anteprima | A4/A3/Letter/Legal | Fogli bianchi centrati su sfondo grigio `#e5e7eb`, con ombra reale e proporzioni del formato; ogni foglio è separato dal successivo. |
 | Anteprima | tutte le verifiche | La finestra mostra l'intero documento generato, una scheda per verifica, non solo la prima. |
@@ -220,3 +229,17 @@ Le opzioni sono applicate esclusivamente all'HTML già generato da `Impaginazion
 | Salvataggio | in-memory → Output | L'anteprima si genera interamente in memoria (nessun file in `Output/`). I file PDF/HTML vengono scritti solo al clic su «CONFERMA E GENERA PDF FINALE». |
 | Segnali reattivi | PySide6 | `textChanged`, `valueChanged`, `currentIndexChanged`, `stateChanged` di tutti i controlli e dei selettori nominativi (`sorgente`, `classe`, `assegnazione`) rigenerano l'anteprima con debounce di 120 ms. |
 | Batterie: soluzioni | nuova pagina | La sezione «SVOLGIMENTI E SOLUZIONI» delle batterie inizia su una pagina dedicata (`page-break-before: always`), separata dagli esercizi. |
+
+---
+
+## 6. Modelli dati dei motori e conversioni (2026-12-07)
+
+Ogni componente usa esclusivamente il proprio modello dati; le strutture non si scambiano mai direttamente.
+
+- `metodi/`: usa ESCLUSIVAMENTE vettori di dizionari `[{"tipo": "numero", ...}]` per la resa didattica e i passaggi intermedi. È il modello usato dalle funzioni dichiarabili in `METODI ESTERNI`.
+- `Motore/`: usa ESCLUSIVAMENTE nodi AST simbolici Python (`Numero`, `Operazione`, `Gruppo`, `Variabile`) per la risoluzione e l'interfaccia con SymPy.
+- `Frazioni/`: usa ESCLUSIVAMENTE oggetti algebrici (`Polinomio`, `FrazioneAlgebrica`) per scomposizioni e studio dei segni.
+
+**Regola tassativa di traduzione:** è vietato passare direttamente la struttura dati di un modulo a un altro senza una funzione di conversione esplicita (`da_dizionario_a_nodo()`, `da_nodo_a_polinomio()`, `da_dizionario_a_sympy()`). Quando in futuro si aggiungeranno le equazioni, vale lo stesso principio: un nuovo modello dati entra solo con le proprie funzioni di conversione.
+
+Riferimento completo: `docs_ai/CONTRATTO_ARCHITETTURA.md` §6.

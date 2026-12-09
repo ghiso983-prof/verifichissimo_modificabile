@@ -3,6 +3,11 @@
 Documento tecnico permanente del progetto (merge Verifichissimo + StudioEspressioni).
 Aggiornare questo file durante il lavoro: ogni modifica/correzione/scoperta va registrata.
 
+> **Nota 2026-12-07**: la mappa aggiornata dei moduli e le regole correnti sono in
+> `docs_ai/CONTRATTO_ARCHITETTURA.md`. Le sezioni sotto restano come registro
+> storico degli interventi; dove parlano di file poi rimossi (per esempio
+> `ui/exercises_tab.py` o gli editor grafici) non descrivono più lo stato attuale.
+
 ## Stato aggiornamento
 - Data ultimo aggiornamento: 2026-12-05 (verifica GUI, percorsi motori in `core/` e nomenclatura univoca dei tre ambiti)
 - Cartella di lavoro: `C:\Users\ghiso\OneDrive\Documents\verifichissimo\verifichissimo_modificabile`
@@ -11,8 +16,8 @@ Aggiornare questo file durante il lavoro: ogni modifica/correzione/scoperta va r
 ## Ambito merge (VERIFICATO)
 - Obiettivo: integrare StudioEspressioni in Verifichissimo (app principale) mantenendo funzionalit?.
 - Base usata esclusivamente: `verifichissimo_modificabile` (nessuna copia/variante usata).
-- Editor parametrico attuale (`editor_grafico_parametrico/`) e `editor_grafico/`: NON integrati, NON corretti, NON eliminati. Stato: DA VERIFICARE per pulizia futura.
-- Nessuna pulizia generale eseguita; nessun file eliminato salvo un file temporaneo creato per errore in questa sessione (`ui/studio_espressioni_widget.py`, rimosso subito, mai usato).
+- Editor parametrico (`editor_grafico_parametrico/`) e `editor_grafico/`: RIMOSSI il 2026-12-07 su richiesta dell'utente (backup esterno disponibile). Non erano necessari al funzionamento dell'app: l'unico riferimento residuo in `ui/ui_caricamento.py` (registrazione di `CatalogoDatiSolaLettura`, mai usato da alcun form) è stato eliminato.
+- Pulizia 2026-12-07: rimossi anche `ui/forms/RigaEsercizioSelezionato.ui`, i file vuoti `err_vlib.txt` / `dirlist.txt`, l'artefatto `check_out.json` e due funzioni PDF morte e duplicate in `Impaginazione/generatore_pdf.py` (`_costruisci_html_per_pdf`, `_genera_pdf_reportlab_fallback`).
 
 ## Mappa file/gruppi
 
@@ -57,8 +62,8 @@ Aggiornare questo file durante il lavoro: ogni modifica/correzione/scoperta va r
 - `studio_espressioni.py` ? VERIFICATO/NECESSARIO (nuovo, integrazione). Wrapper che carica una sola volta il monolite e riespone API (`StudioEspressioniWidget`, `StudioEspressioniWindow`, ecc.) senza duplicare logica.
 - Funzioni/comandi Studio preservati nel codice sorgente: normalizzazione MathML/`cdot`, generazione livello (`genera_livello_da_obiettivo`), modello `NodoTermine`, dialogo opzioni termine, click termine -> espansione (`_clic_su_termine`), rigenerazione/eliminazione sotto-livelli, ricostruzione espressione completa, pannello soluzioni/passaggi, pannello librerie VLIB (browse/carica lista/salva nuovo/aggiungi/modifica), rendering formula (QWebEngine con fallback QTextBrowser).
 
-### Editor parametrico (ESCLUSO DAL MERGE)
-- `editor_grafico_parametrico/*`, `editor_grafico/*` ? DA VERIFICARE/PRESUMIBILMENTE NON UTILIZZATO nel flusso principale attuale; esclusi dal merge per richiesta utente. Non eliminare.
+### Editor grafici (RIMOSSI IL 2026-12-07)
+- `editor_grafico_parametrico/*`, `editor_grafico/*` ? RIMOSSI su richiesta dell'utente; non erano usati dal flusso principale. Backup esterno in `%TEMP%\opencode\backup_verifichissimo\` per una eventuale reimportazione.
 
 ### Test
 - `tests/verifica_regressioni_istruzioni.py` ? VERIFICATO come presente; esecuzione BLOCCATA da fixture mancante (`Output/test_collaudo_v8_frazioni.html` assente in questa cartella). Non ? un errore introdotto dal merge.

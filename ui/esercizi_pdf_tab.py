@@ -1,19 +1,27 @@
 """Pagina «Raccolte Esercizi PDF»: composizione e stampa delle raccolte.
 
-La pagina carica ``ui/forms/ExercisesTab.ui`` e collega elenco esercizi,
-quantità e generazione del PDF ai servizi di ``services/esercizi.py``.
+La pagina usa la stessa composizione visiva di «Genera verifiche»
+(``AreaComposizioneVerifica``: posizioni, schede, drag & drop), con due
+differenze tassative per la raccolta:
+
+- ogni posizione contiene **un solo esercizio** (niente alternative);
+- il controllo numerico della posizione non è il punteggio ma il **numero di
+  ripetizioni** dell'esercizio, esattamente come nella vecchia composizione.
+
+La generazione resta quella storica: ``SelezioneEsercizio`` → ``prepara_raccolta``
+→ ``genera_raccolta_pdf``.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
-    QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -24,22 +32,12 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from Configurazione.compositore import CompositoreVerifiche
 from Configurazione.modelli import InfoEsercizio
 from Impaginazione.layout_anteprima import (
     genera_anteprima_esercizio,
     genera_anteprima_messaggio,
-    genera_anteprima_verifiche_modale,
-)
-from Impaginazione.generatore_pdf import _costruisci_html_unico_pdf
-from Impaginazione.opzioni_anteprima import (
-    applica_opzioni_output,
-    normalizza_tipo,
-    FONT_SIZE_PREDEFINITO,
-    MARGINE_STAMPA_PX,
-    dimensioni_pagina,
-    altezza_utile_pagina,
-    _css_numerazione,
-    _css_font,
+    genera_anteprima_testo_esercizio,
 )
 from services.esercizi import (
     RaccoltaPreparata,
@@ -48,23 +46,39 @@ from services.esercizi import (
     prepara_raccolta,
 )
 from services.services import V2Services
-from ui.anteprima_hover import crea_anteprima, posiziona_anteprima
+from ui.anteprima_hover import (
+    DialogoAnteprimaCompleta,
+    crea_anteprima,
+    posiziona_anteprima,
+)
 from ui.dialogo_anteprima import DialogoAnteprima
 from ui.disposizione_finestre import compatta_form
 from ui.ui_caricamento import carica_ui, w
+from ui.widgets import (
+    AreaComposizioneVerifica,
+    DatiTrascinamentoEsercizio,
+    EsercizioRiga,
+    trascinamento_in_corso,
+)
 
 
 class EserciziPdfTab(QWidget):
     """Pagina «Raccolte Esercizi PDF» basata su ExercisesTab.ui."""
 
+    QUANTITA_INIZIALE = 10
+
     def __init__(self, services: V2Services) -> None:
         super().__init__()
         self.services = services
-        self._selezioni: list[SelezioneEsercizio] = []
+        # Stessa composizione della verifica, ma con un solo esercizio per
+        # posizione e il numero di ripetizioni al posto del punteggio.
+        self.compositore = CompositoreVerifiche()
+        self._catalogo_esercizi: dict[str, InfoEsercizio] = {}
         self._raccolta: RaccoltaPreparata | None = None
         self._anteprima_hover: QDialog | None = None
         self._anteprima_view: QWebEngineView | None = None
         self._anteprima_id: str | None = None
+        self._anteprima_completa: DialogoAnteprimaCompleta | None = None
         self.ultima_anteprima = ""
         self._firma_contenuto: tuple | None = None
         self._firma_resa: tuple | None = None
@@ -75,7 +89,8 @@ class EserciziPdfTab(QWidget):
         self.livello = w(self, "livello", QComboBox)
         self.exercise_list = w(self, "exercise_list", QListWidget)
         self.description = w(self, "description", QLabel)
-        self.composition = w(self, "composition", QListWidget)
+        self.composition = w(self, "composition", AreaComposizioneVerifica)
+        self.composition.imposta_modalita("raccolta")
 
         # I parametri tipografici vivono nella finestra modale di anteprima.
         self.dialogo_anteprima = DialogoAnteprima(
@@ -94,7 +109,8 @@ class EserciziPdfTab(QWidget):
             "Doppio clic (o Invio) per aggiungere l'esercizio alla composizione."
         )
         self.composition.setToolTip(
-            "Doppio clic su una voce per modificarne la quantità."
+            "Ogni posizione contiene un solo esercizio; il numero nella riga "
+            "indica quante ripetizioni inserire nel PDF."
         )
         splitter = w(self, "splitter", QSplitter)
         if hasattr(splitter, "imposta_proporzioni"):
@@ -107,10 +123,7 @@ class EserciziPdfTab(QWidget):
         self.livello.currentIndexChanged.connect(self._carica_esercizi)
         self.exercise_list.itemSelectionChanged.connect(self._aggiorna_descrizione)
         self.exercise_list.itemActivated.connect(self._aggiungi_esercizio)
-        self.exercise_list.itemEntered.connect(self._mostra_anteprima)
-        self.exercise_list.viewport().setMouseTracking(True)
         self.exercise_list.viewport().installEventFilter(self)
-        self.composition.itemActivated.connect(self._modifica_quantita)
         w(self, "svuota", QPushButton).clicked.connect(self._svuota)
         genera = w(self, "genera", QPushButton)
         genera.setProperty("primary", True)
@@ -119,8 +132,22 @@ class EserciziPdfTab(QWidget):
             self._aggiorna_anteprima_modale
         )
         self.dialogo_anteprima.confermaRichiesta.connect(self._conferma_modale)
-        compatta_form(self.dialogo_anteprima)
 
+        # Composizione: nessun segnale di alternativa (una posizione = un
+        # esercizio); quantità spostata/rimossa come nella vecchia lista.
+        self.composition.nuovaPosizioneRichiesta.connect(
+            self._ricevi_nuova_posizione
+        )
+        self.composition.eliminazioneRichiesta.connect(self._ricevi_eliminazione)
+        self.composition.quantitaCambiata.connect(self._imposta_quantita)
+        self.composition.spostamentoRichiesto.connect(self._sposta_posizione)
+        self.composition.anteprimaHover.connect(self._mostra_anteprima)
+        self.composition.anteprimaLasciata.connect(self._chiudi_anteprima_hover)
+        self.composition.anteprimaCompletaRichiesta.connect(
+            self._apri_anteprima_completa
+        )
+
+        compatta_form(self.dialogo_anteprima)
         self._carica_librerie()
 
     # ------------------------------------------------------------------
@@ -165,9 +192,20 @@ class EserciziPdfTab(QWidget):
             self.livello.blockSignals(False)
         self._carica_esercizi()
 
+    def _pulisci_righe_esercizi(self) -> None:
+        """Rimuove le vecchie righe prima di ricaricare la libreria."""
+        for indice in range(self.exercise_list.count()):
+            elemento = self.exercise_list.item(indice)
+            riga = self.exercise_list.itemWidget(elemento)
+            if riga is not None:
+                self.exercise_list.setItemWidget(elemento, None)
+                riga.deleteLater()
+        self.exercise_list.clear()
+
     def _carica_esercizi(self) -> None:
         self._chiudi_anteprima_hover()
-        self.exercise_list.clear()
+        self._pulisci_righe_esercizi()
+        self._catalogo_esercizi = {}
         lib = self._libreria_corrente()
         if lib is None:
             self.description.setText("Descrizione: -")
@@ -175,10 +213,27 @@ class EserciziPdfTab(QWidget):
         chiave_livello = self.livello.currentData()
         esercizi = lib.livelli.get(chiave_livello, []) if chiave_livello else []
         for esercizio in esercizi:
-            item = QListWidgetItem(esercizio.nome_visualizzato)
+            # Come in «Genera verifiche»: card con anteprima, aggiunta e
+            # trascinamento verso la composizione.
+            item = QListWidgetItem()
             item.setData(Qt.UserRole, esercizio)
-            item.setToolTip(esercizio.descrizione)
+            item.setSizeHint(QSize(10, 44))
+            riga = EsercizioRiga()
+            riga.imposta_modalita("raccolta")
+            riga.impostaNome(esercizio.nome_visualizzato)
+            riga.impostaEsercizio(esercizio)
+            self._catalogo_esercizi[esercizio.chiave_univoca] = esercizio
+            riga.aggiungi.connect(partial(self._aggiungi_da_riga, item))
+            riga.doppioClic.connect(partial(self._aggiungi_da_riga, item))
+            riga.anteprimaHover.connect(
+                partial(self._mostra_anteprima, esercizio, self.exercise_list)
+            )
+            riga.anteprimaLasciata.connect(self._chiudi_anteprima_hover)
+            riga.anteprimaCliccata.connect(
+                partial(self._apri_anteprima_completa, esercizio)
+            )
             self.exercise_list.addItem(item)
+            self.exercise_list.setItemWidget(item, riga)
         self.description.setText("Descrizione: -")
 
     def _aggiorna_descrizione(self) -> None:
@@ -191,60 +246,102 @@ class EserciziPdfTab(QWidget):
             self.description.setText(f"Descrizione: {esercizio.descrizione}")
 
     # ------------------------------------------------------------------
-    # Composizione e quantità
+    # Composizione: una posizione = un esercizio + ripetizioni
     # ------------------------------------------------------------------
+    def _selezioni(self) -> list[SelezioneEsercizio]:
+        """Le posizioni correnti nel formato storico della raccolta."""
+        return [
+            SelezioneEsercizio(
+                elemento.candidati[0],
+                max(1, int(elemento.numero_estrazioni)),
+            )
+            for elemento in self.compositore.elementi
+            if elemento.candidati
+        ]
+
+    def _elemento_per_id(self, id_posizione: int):
+        return next(
+            (
+                elemento
+                for elemento in self.compositore.elementi
+                if elemento.id_posizione == id_posizione
+            ),
+            None,
+        )
+
+    def _aggiorna_area(self, id_selezionato: int | None = None) -> None:
+        self.composition.imposta_posizioni(
+            list(self.compositore.elementi), id_selezionato
+        )
+
+    def _seleziona_esercizio_da_riga(self, item: QListWidgetItem) -> None:
+        self.exercise_list.clearSelection()
+        item.setSelected(True)
+        self.exercise_list.setCurrentItem(item)
+
+    def _aggiungi_da_riga(self, item: QListWidgetItem) -> None:
+        self._seleziona_esercizio_da_riga(item)
+        self._aggiungi_esercizio(item)
+
+    def _aggiungi_alla_composizione(self, esercizio: InfoEsercizio) -> None:
+        """Crea una posizione con un solo esercizio e le ripetizioni iniziali.
+
+        ``numero_estrazioni`` è usato come numero di ripetizioni della
+        raccolta: il compositore resta quello delle verifiche (invariato) e
+        viene solo impiegato come contenitore ordinato delle posizioni.
+        """
+        elemento = self.compositore.aggiungi_posizione([esercizio], punteggio=0.0)
+        elemento.numero_estrazioni = self.QUANTITA_INIZIALE
+        self._aggiorna_area(elemento.id_posizione)
+
     def _aggiungi_esercizio(self, item: QListWidgetItem) -> None:
         esercizio = item.data(Qt.UserRole)
         if not isinstance(esercizio, InfoEsercizio):
             return
-        quantita, conferma = QInputDialog.getInt(
-            self,
-            "Quantità",
-            f"Copie di «{esercizio.nome_visualizzato}»:",
-            10,
-            1,
-            999,
-        )
-        if not conferma:
-            return
-        for selezione in self._selezioni:
-            if selezione.esercizio.chiave_univoca == esercizio.chiave_univoca:
-                selezione.quantita += quantita
-                break
-        else:
-            self._selezioni.append(SelezioneEsercizio(esercizio, quantita))
-        self._aggiorna_composizione()
+        self._aggiungi_alla_composizione(esercizio)
 
-    def _aggiorna_composizione(self) -> None:
-        self.composition.clear()
-        for indice, selezione in enumerate(self._selezioni):
-            item = QListWidgetItem(
-                f"{indice + 1}) {selezione.esercizio.nome_visualizzato} "
-                f"× {selezione.quantita}"
-            )
-            item.setData(Qt.UserRole, indice)
-            self.composition.addItem(item)
-
-    def _modifica_quantita(self, item: QListWidgetItem) -> None:
-        indice = item.data(Qt.UserRole)
-        if not isinstance(indice, int) or not 0 <= indice < len(self._selezioni):
+    def _ricevi_nuova_posizione(self, dati: DatiTrascinamentoEsercizio) -> None:
+        """Rilascio nello spazio vuoto: l'esercizio fonda una nuova posizione."""
+        if dati.proviene_da_composizione:
+            # Le schede della raccolta non si spostano per trascinamento.
             return
-        selezione = self._selezioni[indice]
-        quantita, conferma = QInputDialog.getInt(
-            self,
-            "Quantità",
-            f"Copie di «{selezione.esercizio.nome_visualizzato}»:",
-            selezione.quantita,
-            1,
-            999,
+        esercizio = self._catalogo_esercizi.get(dati.chiave_esercizio)
+        if esercizio is not None:
+            self._aggiungi_alla_composizione(esercizio)
+
+    def _ricevi_eliminazione(self, id_posizione: int, indice: int) -> None:
+        elemento = self._elemento_per_id(id_posizione)
+        if elemento is None or not (0 <= indice < len(elemento.candidati)):
+            return
+        del elemento.candidati[indice]
+        if not elemento.candidati:
+            self.compositore.rimuovi_posizione(id_posizione)
+        self._aggiorna_area()
+
+    def _imposta_quantita(self, id_posizione: int, valore: int) -> None:
+        elemento = self._elemento_per_id(id_posizione)
+        if elemento is not None:
+            elemento.numero_estrazioni = max(1, int(valore))
+
+    def _sposta_posizione(self, id_posizione: int, delta: int) -> None:
+        indice = next(
+            (
+                i
+                for i, elemento in enumerate(self.compositore.elementi)
+                if elemento.id_posizione == id_posizione
+            ),
+            None,
         )
-        if conferma:
-            selezione.quantita = quantita
-            self._aggiorna_composizione()
+        if indice is None:
+            return
+        destinazione = indice + delta
+        if 0 <= destinazione < len(self.compositore.elementi):
+            self.compositore.sposta_posizione(indice, destinazione)
+            self._aggiorna_area(destinazione + 1)
 
     def _svuota(self) -> None:
-        self._selezioni.clear()
-        self.composition.clear()
+        self.compositore.svuota()
+        self._aggiorna_area()
         self._raccolta = None
         self._firma_contenuto = None
         self._firma_resa = None
@@ -264,8 +361,18 @@ class EserciziPdfTab(QWidget):
             self.spaziatura_minima.value(),
             tuple(
                 (selezione.esercizio.chiave_univoca, selezione.quantita)
-                for selezione in self._selezioni
+                for selezione in self._selezioni()
             ),
+        )
+
+    def _html_raccolta(self, esercizi) -> str:
+        """HTML della raccolta con lo stesso motore del PDF finale (v11)."""
+        return genera_html_raccolta(
+            esercizi,
+            self.font_size.value(),
+            self.format.currentText(),
+            self.dialogo_anteprima.tipo_impaginazione(),
+            self.font_family.currentText(),
         )
 
     def _prepara_raccolta_corrente(self) -> RaccoltaPreparata:
@@ -279,32 +386,7 @@ class EserciziPdfTab(QWidget):
             # Cambiare solo font o impaginazione non deve estrarre nuovi
             # esercizi: si riusa la raccolta e si ricostruisce il solo HTML.
             if self._firma_resa != resa:
-                # Ricostruiamo l'HTML usando l'unico motore (_costruisci_html_unico_pdf)
-                # per garantire identico rendering tra anteprima e PDF finale.
-                cfg = tipo_configurazione_raccolta(
-                    self.name.text().strip() or "esercizi",
-                    self.font_size.value(),
-                    self.format.currentText(),
-                    self.font_family.currentText(),
-                    self.spaziatura_minima.value(),
-                )
-                html = _costruisci_html_unico_pdf(
-                    self._raccolta.esercizi,
-                    self.name.text().strip() or "esercizi",
-                    cfg,
-                )
-                # Applichiamo le opzioni di impaginazione (2 colonne, centratura, etc.)
-                html = applica_opzioni_output(
-                    html,
-                    self.dialogo_anteprima.tipo_impaginazione(),
-                    normalizza_intestazioni=False,
-                    font_family=self.font_family.currentText(),
-                    altezza_massima_scheda=None,
-                    compatta_esercizi=False,
-                )
-                # La spaziatura è già applicata da _costruisci_html_unico_pdf
-                # leggendo cfg.spaziatura_minima.
-                # Aggiorniamo l'oggetto raccolta con il nuovo HTML
+                html = self._html_raccolta(self._raccolta.esercizi)
                 self._raccolta = replace(
                     self._raccolta,
                     html=html,
@@ -313,59 +395,32 @@ class EserciziPdfTab(QWidget):
                 )
                 self._firma_resa = resa
             return self._raccolta
-        # Nuova raccolta: generiamo esercizi e analisi, poi HTML con _costruisci_html_unico_pdf
-        raccolta = self._genera_raccolta_con_html_unico()
+        raccolta = self._genera_raccolta_corrente()
         self._raccolta = raccolta
         self._firma_contenuto = contenuto
         self._firma_resa = resa
         return raccolta
 
-    def _genera_raccolta_con_html_unico(self) -> RaccoltaPreparata:
-        """Genera la raccolta usando _costruisci_html_unico_pdf come unica sorgente di verità."""
-        from Configurazione.modelli import ConfigurazioneGenerazione
+    def _genera_raccolta_corrente(self) -> RaccoltaPreparata:
+        """Genera esercizi, analisi e HTML con il motore della raccolta (v11).
 
-        cfg = tipo_configurazione_raccolta(
-            self.name.text().strip() or "esercizi",
-            self.font_size.value(),
-            self.format.currentText(),
-            self.font_family.currentText(),
-            self.spaziatura_minima.value(),
-        )
-        # Genera gli esercizi usando il servizio esistente
-        raccolta = prepara_raccolta(
-            self._selezioni,
+        L'anteprima usa lo stesso generatore del PDF finale, così ciò che si
+        vede nella finestra è ciò che viene stampato.
+        """
+        return prepara_raccolta(
+            self._selezioni(),
             self.font_size.value(),
             self.format.currentText(),
             self.dialogo_anteprima.tipo_impaginazione(),
             self.font_family.currentText(),
             solleva_su_problemi=False,
         )
-        # Ricostruiamo l'HTML usando l'unico motore _costruisci_html_unico_pdf
-        # per garantire identico rendering tra anteprima e PDF finale.
-        html = _costruisci_html_unico_pdf(
-            raccolta.esercizi,
-            self.name.text().strip() or "esercizi",
-            cfg,
-        )
-        # Applichiamo le opzioni di impaginazione (2 colonne, centratura, etc.)
-        html = applica_opzioni_output(
-            html,
-            self.dialogo_anteprima.tipo_impaginazione(),
-            normalizza_intestazioni=False,
-            font_family=self.font_family.currentText(),
-            altezza_massima_scheda=None,
-            compatta_esercizi=False,
-        )
-        # La spaziatura è già applicata da _costruisci_html_unico_pdf.
-        # Aggiorniamo l'oggetto raccolta con il nuovo HTML
-        raccolta = replace(raccolta, html=html)
-        return raccolta
 
     def _anteprima_modale_html(self) -> str:
-        if not self._selezioni:
+        if not self._selezioni():
             return genera_anteprima_messaggio(
                 "Aggiungi almeno un esercizio alla composizione "
-                "(doppio clic sull'elenco a sinistra)."
+                "(pulsante + accanto all'esercizio)."
             )
         try:
             return self._prepara_raccolta_corrente().html
@@ -381,12 +436,12 @@ class EserciziPdfTab(QWidget):
         )
 
     def _conferma_modale(self) -> None:
-        if not self._selezioni:
+        if not self._selezioni():
             QMessageBox.information(
                 self,
                 "Raccolta",
                 "Aggiungi almeno un esercizio alla composizione "
-                "(doppio clic sull'elenco a sinistra).",
+                "(pulsante + accanto all'esercizio).",
             )
             return
         try:
@@ -443,9 +498,16 @@ class EserciziPdfTab(QWidget):
     # ------------------------------------------------------------------
     # Anteprima flottante dell'esercizio
     # ------------------------------------------------------------------
-    def _mostra_anteprima(self, item: QListWidgetItem) -> None:
-        esercizio = item.data(Qt.UserRole)
-        if not isinstance(esercizio, InfoEsercizio):
+    def _mostra_anteprima(
+        self, esercizio: InfoEsercizio, ancora: QWidget | None = None
+    ) -> None:
+        """Anteprima rapida: solo la traccia, mai lo svolgimento.
+
+        La finestra non viene mai posizionata sopra il cursore (quando
+        ``ancora`` è ``None`` parte 12px a destra/sotto): così il passaggio del
+        mouse non entra/esce dalla scheda in loop e l'anteprima non sfarfalla.
+        """
+        if trascinamento_in_corso() or not isinstance(esercizio, InfoEsercizio):
             return
         identificativo = esercizio.chiave_univoca
         if (
@@ -453,12 +515,12 @@ class EserciziPdfTab(QWidget):
             and self._anteprima_id == identificativo
             and self._anteprima_hover.isVisible()
         ):
+            posiziona_anteprima(self._anteprima_hover, ancora)
             return
-        self.ultima_anteprima = genera_anteprima_esercizio(
+        self.ultima_anteprima = genera_anteprima_testo_esercizio(
             esercizio,
             2.0,
             self.font_size.value(),
-            mostra_punteggio=False,
         )
         if (
             self._anteprima_hover is None
@@ -470,8 +532,30 @@ class EserciziPdfTab(QWidget):
         if self._anteprima_id != identificativo:
             self._anteprima_view.setHtml(self.ultima_anteprima)
             self._anteprima_id = identificativo
-        posiziona_anteprima(self._anteprima_hover, self.exercise_list)
+        posiziona_anteprima(self._anteprima_hover, ancora)
         self._anteprima_hover.show()
+
+    def _apri_anteprima_completa(self, esercizio: InfoEsercizio) -> None:
+        """Apre la modale con titolo, traccia e svolgimento dell'esercizio."""
+        if trascinamento_in_corso() or not isinstance(esercizio, InfoEsercizio):
+            return
+        self._chiudi_anteprima_hover()
+        try:
+            html = genera_anteprima_esercizio(
+                esercizio,
+                2.0,
+                self.font_size.value(),
+                mostra_soluzione=True,
+                mostra_punteggio=False,
+                titolo=esercizio.nome_visualizzato,
+            )
+        except Exception as exc:  # l'anteprima non deve bloccare la finestra
+            html = genera_anteprima_messaggio(str(exc))
+        if self._anteprima_completa is None or not isValid(
+            self._anteprima_completa
+        ):
+            self._anteprima_completa = DialogoAnteprimaCompleta(self)
+        self._anteprima_completa.mostra(html, esercizio.nome_visualizzato)
 
     def _chiudi_anteprima_hover(self) -> None:
         # Compatibilità con MainWindow: la finestra è unica e riutilizzabile,
@@ -495,26 +579,6 @@ class EserciziPdfTab(QWidget):
     def hideEvent(self, evento) -> None:  # noqa: N802
         self._chiudi_anteprima_hover()
         super().hideEvent(evento)
-
-
-def tipo_configurazione_raccolta(
-    nome_verifica: str,
-    font_size: int,
-    formato_pagina: str,
-    font_family: str,
-    spaziatura_minima: int,
-) -> ConfigurazioneGenerazione:
-    """Crea una configurazione usata da _costruisci_html_unico_pdf."""
-    from Configurazione.modelli import ConfigurazioneGenerazione
-
-    return ConfigurazioneGenerazione(
-        nome_verifica=nome_verifica,
-        numero_versioni=0,  # Non usato qui: calcolato dal motore
-        font_size=font_size,
-        formato_pagina=formato_pagina,
-        font_family=font_family,
-        spaziatura_minima=int(spaziatura_minima or 80),
-    )
 
 
 __all__ = ["EserciziPdfTab"]

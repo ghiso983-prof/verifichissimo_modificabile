@@ -1,9 +1,9 @@
-"""Supporto condiviso per l'anteprima fluttuante degli esercizi.
+"""Supporto condiviso per le anteprime degli esercizi.
 
-La anteprima deve essere un semplice riquadro informativo: non deve rubare il
-fuoco alla finestra principale, non deve intercettare i click sull'elenco e non
-deve uscire dallo schermo. Queste regole valgono identiche nelle tre pagine che
-mostrano anteprime, quindi sono tenute in un unico posto.
+L'anteprima rapida è un semplice riquadro informativo: non deve rubare il
+fuoco alla finestra principale, non deve intercettare i click sottostanti e
+non deve uscire dallo schermo. L'anteprima completa riusa lo stesso motore di
+resa (``QWebEngineView``) ma è un dialogo modale con titolo e soluzioni.
 """
 
 from __future__ import annotations
@@ -11,7 +11,12 @@ from __future__ import annotations
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QCursor
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QVBoxLayout,
+    QWidget,
+)
 
 from layout.adattamento_gui import area_disponibile
 
@@ -67,3 +72,34 @@ def posiziona_anteprima(dialogo: QDialog, elenco: QWidget | None = None) -> None
     x = max(area.left() + 4, min(x, area.right() - larghezza - 4))
     y = max(area.top() + 4, min(y, area.bottom() - altezza - 4))
     dialogo.move(x, y)
+
+
+class DialogoAnteprimaCompleta(QDialog):
+    """Finestra modale con traccia, titolo e svolgimento dell'esercizio.
+
+    Riutilizza lo stesso ``QWebEngineView`` delle anteprime fluttuanti, ma è
+    un dialogo modale vero e proprio: si apre solo al clic esplicito sulla
+    scheda o sul pulsante di anteprima.
+    """
+
+    def __init__(self, genitore: QWidget | None = None) -> None:
+        super().__init__(genitore)
+        self.setWindowTitle("Anteprima esercizio")
+        self.setModal(True)
+        self.resize(780, 620)
+        disposizione = QVBoxLayout(self)
+        disposizione.setContentsMargins(8, 8, 8, 8)
+        self.visualizzatore = QWebEngineView(self)
+        self.visualizzatore.setContextMenuPolicy(Qt.NoContextMenu)
+        disposizione.addWidget(self.visualizzatore, 1)
+        pulsanti = QDialogButtonBox(QDialogButtonBox.Close, parent=self)
+        pulsanti.rejected.connect(self.reject)
+        disposizione.addWidget(pulsanti)
+
+    def mostra(self, html: str, titolo: str = "") -> None:
+        """Carica l'HTML e apre la finestra in modo modale."""
+        if titolo:
+            self.setWindowTitle(f"Anteprima · {titolo}")
+        self.visualizzatore.setHtml(html)
+        self.exec()
+

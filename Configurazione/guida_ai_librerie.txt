@@ -1,34 +1,265 @@
 # Guida AI per librerie Verifichissimo
 
-Formato ammesso: `.vlib`. Dichiarare le funzioni condivise in `METODI ESTERNI`, senza copiarne il codice.
+## Contratto VLIB e modelli dati
 
-Struttura minima:
+# SPECIFICA E GRAMMATICA DEL FORMATO LIBRERIE `.vlib`
+
+Questo documento definisce lo standard ufficiale e la sintassi per i file di libreria **`.vlib`** utilizzati in Verifichissimo.
+Tutte le AI (Copilot, OpenCode, Cursor, Gemini) che generano, modificano o analizzano file `.vlib` DEVONO attenersi a questa specifica.
+
+---
+
+## 1. Struttura Generale del File `.vlib`
+
+Un file `.vlib` è un documento di testo strutturato contenente metadati della libreria, dichiarazioni di dipendenze esterne e blocchi di esercizi parametrici in Python.
+
 ```text
-LIBRERIA identificativo
-  NOME "Nome"
-  DESCRIZIONE "Descrizione"
-  VERSIONE 1
+LIBRERIA <id_libreria>
+  NOME "<Nome della Libreria>"
+  DESCRIZIONE "<Descrizione estesa dello scopo della libreria>"
+  VERSIONE <numero_versione>
+
   METODI ESTERNI
-    METODO nome_funzione DA metodi.modulo
+    METODO genera_espressione DA metodi.generazione
+    METODO genera_espressione_da_struttura DA metodi.generazione
+    METODO crea_esercizio DA metodi.generazione
   FINE METODI ESTERNI
-  ESERCIZIO "Nome esercizio"
-    DESCRIZIONE "Descrizione"
-    LIVELLO livellobase
+
+  ESERCIZIO <Nome Esercizio 1>
+    DESCRIZIONE "<Descrizione del singolo esercizio>"
+    DIFFICOLTA <livellobase | livello1 | livello2 | ... | livello7>
     DATI
-      parametro = valore
+      parametro_1 = valore_1
+      parametro_2 = "stringa"
+      parametro_3 = [1, 2, 3]
+      struttura_ast = {'tipo': 'gruppo', ...}
     FINE DATI
     CODICE
 def genera(dati):
-    return crea_esercizio(dati["annidata"], dati["modalita"])
+    # Codice Python di generazione dell'esercizio
+    return crea_esercizio(
+        dati["parametro_1"],
+        dati["parametro_2"]
+    )
 FINE CODICE
   FINE ESERCIZIO
+
 FINE LIBRERIA
 ```
 
-Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `passo`, `gerarchico_ast` (sotto-espressioni risolte bottom-up dalla piu' profonda alla radice).
+---
 
-## metodi/calcoli.py
-### numero
+## 2. Direttive e Sezioni Dettagliate
+
+### 2.1 Intestazione Libreria
+* **`LIBRERIA <id_libreria>`**: Identificatore univoco in snake_case (es. `somme_prodotti_frazioni`).
+* **`NOME "<stringa>"`**: Titolo leggibile visibile nell'interfaccia utente (es. `"Somme e prodotti di frazioni"`).
+* **`DESCRIZIONE "<stringa>"`**: Breve sommario del contenuto.
+* **`VERSIONE <int>`**: Numero intero progressivo di versione (es. `1`).
+
+### 2.2 Blocco METODI ESTERNI
+Consente di importare funzioni dai motori matematici interni (`metodi.py`, `motore_esercizi.py`, ecc.) senza doverne duplicare il codice nel file `.vlib`.
+
+* **Sintassi**: `METODO <nome_funzione> DA <percorso_modulo>`
+* **Esempio**:
+  ```text
+  METODI ESTERNI
+    METODO genera_espressione DA metodi.generazione
+    METODO crea_esercizio DA metodi.generazione
+  FINE METODI ESTERNI
+  ```
+* **REGOLE DI SICUREZZA**: È vietato importare moduli di sistema non autorizzati (`os`, `sys`, `subprocess`). Il parser `EsecutoreLibrerieVlb` esegue il codice in un ambiente sandbox sicuro.
+* **UNIFICAZIONE IN APPEND**: quando si aggiunge un esercizio a una libreria esistente, le dichiarazioni richieste dal nuovo codice (`DICHIARAZIONI_METODI_ESERCIZIO`) vengono inserite nell'intestazione iniziale **senza duplicati** (vedi §2.5): `_integra_metodi_esterni()` aggiunge solo i `METODO ... DA ...` assenti.
+
+### 2.3 Blocco ESERCIZIO
+Ogni file `.vlib` può contenere uno o più esercizi parametrici.
+
+* **`ESERCIZIO <Titolo>`**: Nome della variante di esercizio.
+* **`DESCRIZIONE "<stringa>"`**: Istruzioni o dettagli specifici.
+* **`DIFFICOLTA <valore>` / `LIVELLO <valore>`**: difficoltà didattica dell'esercizio. La forma canonica emessa dal pannello Librerie è `DIFFICOLTA`; il parser (`analizza_testo`) accetta anche l'alias storico `LIVELLO`. I valori ufficiali sono otto:
+
+  | Valore | Etichetta UI |
+  | :--- | :--- |
+  | `livellobase` | Base |
+  | `livello1` | 1 |
+  | `livello2` | 2 |
+  | `livello3` | 3 |
+  | `livello4` | 4 |
+  | `livello5` | 5 |
+  | `livello6` | 6 |
+  | `livello7` | 7 |
+
+  `carica_libreria_vlib()` raggruppa gli esercizi in base a questo valore (`difficolta.lower()`), etichettando il gruppo base come «Livello Base» e gli altri come «Livello <valore>».
+* **`DATI ... FINE DATI`**: Modello di parametri in formato `chiave = valore`. Supporta interi, float, boolean (`true`/`false`), stringhe, liste e dizionari Python annidati (anche su più righe con parentesi `{`, `[`, `(` bilanciate), valutati dal parser tramite `ast.literal_eval`.
+* **`CODICE ... FINE CODICE`**: Definizione obbligatoria della funzione Python `def genera(dati):`.
+
+### 2.4 Blocco `DATI` Gerarchico e Ricorsivo (`struttura_ast`)
+Per gli esercizi composti sulla Lavagna ad albero (`StudioEspressioniWidget`), `_blocco_esercizio_vlib` serializza nel blocco `DATI` l'intera gerarchia dei nodi `NodoTermine` mediante la chiave `struttura_ast` (generata da `serializza_struttura_ast()`), affiancata ai parametri scalari di riepilogo (`tipo_numero`, `modalita`, `annidata`, `mescola`, `max_den`, `numero_numeri`, `numeri_moltiplicati`).
+
+Schema ricorsivo dei nodi in `struttura_ast`:
+- **Nodo `"gruppo"`** (sotto-espressione con propria lista di addendi/sotto-alberi):
+  ```python
+  {
+      "tipo": "gruppo",
+      "racchiudi_parentesi": True,  # False alla radice principale
+      "n_termini": 6,               # Conteggio reale dei figli del nodo
+      "n_prodotti": 1,              # Numero di figli diretti di tipo "prodotto"
+      "parametri": {
+          "num_max": 10,
+          "max_den": 33,
+          "soglia_segno": 30,
+          "tetto_num_prod": 35,
+          "tetto_num_ult": 75,
+          "applica_shuffle": True,
+      },
+      "figli": [ ... ],             # Elenco ordinato ricorsivo dei nodi figlio
+  }
+  ```
+- **Nodo `"prodotto"`**:
+  ```python
+  {
+      "tipo": "prodotto",
+      "fattori": [ ... ],           # Ogni fattore può essere "termine", "gruppo" o "prodotto"
+      "parametri": { ... },
+  }
+  ```
+- **Nodo `"divisione"`** (divisione binaria ordinata, priorità pari al prodotto):
+  ```python
+  {
+      "tipo": "divisione",
+      "dividendo": { ... },        # Schema del primo operando
+      "divisore": { ... },         # Schema del secondo operando (mai zero)
+      "parametri": { ... },
+  }
+  ```
+- **Nodo `"termine"`**:
+  ```python
+  {"tipo": "termine"}
+  ```
+
+Nel blocco `CODICE`, quando `dati.get("struttura_ast")` è presente, `genera(dati)` invoca:
+```python
+vettore = genera_espressione_da_struttura(
+    struttura,
+    tipo_numero=dati["tipo_numero"],
+    max_den=dati["max_den"],
+    mescola=dati.get("mescola", True),
+)
+```
+Importando `METODO genera_espressione_da_struttura DA metodi.generazione` nei `METODI ESTERNI`. Ogni nuova esecuzione casuale rispetta esattamente il numero di termini, i prodotti e i sotto-gruppi di ciascun nodo dell'albero, mantenendo invariate le posizioni dei sottonodi strutturati. Se `struttura_ast` è assente (librerie legacy o senza struttura ad albero), resta attivo il fallback su `genera_annidata` / `genera_espressione`.
+
+L'albero può essere **asimmetrico**: ogni nodo `gruppo` porta i propri conteggi reali (`n_termini`, `n_prodotti`) e i propri `parametri`, indipendenti da quelli dei fratelli (es. sottonodo A = 6 termini, sottonodo B = 4 termini, sottonodo C annidato = 3). La generazione preserva il numero esatto di figli per ogni sottonodo e la posizione dei sottonodi strutturati; il mescolamento delle posizioni dei nodi avviene solo quando il gruppo non contiene sotto-gruppi, mentre i valori delle foglie possono essere mescolati secondo `applica_shuffle`.
+
+`genera_espressione_da_struttura()` tratta lo schema come **di sola lettura**: opera su una copia locale profonda e usa esclusivamente nuovi oggetti `Fraction` per coefficienti e frazioni, quindi `struttura_ast` resta invariata dopo ogni generazione. Anche `EsecutoreLibrerieVlb` passa una `copy.deepcopy()` di `esercizio.dati` a ogni singola chiamata di `genera(dati)`, garantendo l'isolamento tra generazioni consecutive.
+
+### 2.5 Modalità Append («Aggiungi a libreria esistente»)
+Quando il pannello Librerie salva su un file `.vlib` già esistente:
+
+* i nuovi blocchi `ESERCIZIO ... FINE ESERCIZIO` vengono inseriti **immediatamente prima dell'ultima riga `FINE LIBRERIA`** (`_inserisci_blocco_esercizio()` usa `rfind`). Il parser si ferma alla prima `FINE LIBRERIA`: un blocco aggiunto in coda al file verrebbe ignorato.
+* I `METODI ESTERNI` richiesti dal nuovo esercizio (`DICHIARAZIONI_METODI_ESERCIZIO`) vengono unificati nell'intestazione iniziale **senza duplicati**: `_integra_metodi_esterni()` aggiunge solo le dichiarazioni assenti, subito dopo la riga `METODI ESTERNI` (o crea la sezione se manca).
+* Nella modalità «Sovrascrivi intera libreria», se l'esercizio target esiste il suo blocco `ESERCIZIO ... FINE ESERCIZIO` viene sostituito; altrimenti il nuovo blocco viene inserito prima di `FINE LIBRERIA`.
+
+### 2.6 Modalità di svolgimento (`modalita` nei `DATI`)
+La chiave `modalita` del blocco `DATI` determina lo svolgimento salvato con l'esercizio. È **ereditata dal pannello Soluzioni attivo** nello Studio (`PannelloSoluzioniWidget.modalita_attiva()`, valori `PannelloSoluzioniWidget.MODALITA_ALGORITMI`). I valori ufficiali sono:
+
+| `modalita` | Solutore (`metodi/svolgimento.py`) | Significato |
+| :--- | :--- | :--- |
+| `passo` | `svolgimento_passo_passo` | Singola operazione atomica. |
+| `livelli` | `svolgimento_per_priorita` | PRIORITÀ ALGEBRICA: operazioni di pari precedenza. |
+| `gerarchico_ast` | `svolgimento_gerarchico_ast` | PROFONDITÀ AST: sotto-espressioni risolte bottom-up, poi priorità algebrica. |
+
+Il codice generato usa `solutore_svolgimento(modalita)`; in assenza della chiave il default è `livelli`. La modalità legacy `totale` (solo risultato finale) resta gestita dal codice generato per retro-compatibilità.
+
+---
+
+## 3. Contratto della Funzione `def genera(dati)`
+
+La funzione `genera(dati)` riceve il dizionario `dati` definito nel blocco `DATI` e **DEVE restituire** un oggetto esercizio contenente i seguenti campi minimi:
+
+```python
+def genera(dati):
+    # Esempio di utilizzo dei metodi esterni importati
+    return crea_esercizio(
+        dati["annidata"],
+        dati["modalita"],
+        tipo_numero=dati["tipo_numero"],
+        mescola=dati["mescola"],
+        max_den=dati["max_den"],
+    )
+```
+
+L'oggetto restituito da `crea_esercizio` (o un dizionario formattato) deve comprendere:
+- `testo`: Il testo dell'esercizio (in LaTeX o MathML/HTML per lo studente).
+- `soluzione`: Lo svolgimento passo-passo o la trama di soluzione per il docente.
+- `risultato`: Il risultato finale verificabile.
+
+---
+
+## 4. Regole per le AI durante la creazione/modifica di file `.vlib`
+
+1. **Non inventare sintassi non riconosciute dal parser**: Attenersi rigorosamente ai tag identificatori (`LIBRERIA`, `METODI ESTERNI`, `FINE METODI ESTERNI`, `ESERCIZIO`, `DATI`, `FINE DATI`, `CODICE`, `FINE CODICE`, `FINE LIBRERIA`).
+2. **Preservare l'indentazione Python**: Il blocco tra `CODICE` e `FINE CODICE` viene estratto e compilato da Python. L'indentazione (4 spazi per livello) deve essere sintatticamente valida.
+3. **Validazione automatica**: Dopo ogni creazione o modifica di un file `.vlib`, l'AI deve eseguire il comando di check per accertarsi che il parser carichi la libreria senza syntax error:
+   ```bash
+   python verifichissimo.py --check
+   ```
+
+---
+
+## 5. Nota di allineamento (2026-12-06)
+
+La finestra modale di anteprima (`ui/dialogo_anteprima.py`) è un livello di sola interfaccia: non introduce nuove direttive, non modifica la grammatica `.vlib` e non altera il contratto di `def genera(dati)`. Gli esercizi mostrati nell'anteprima vengono eseguiti con lo stesso `EsecutoreLibrerieVlb` descritto in questo documento.
+
+### 5.1 Opzioni di impaginazione e intestazione (solo resa HTML)
+
+Le opzioni sono applicate esclusivamente all'HTML già generato da `Impaginazione/opzioni_anteprima.py`, mai al codice delle librerie o ai loro `DATI`:
+
+| Opzione | Valori | Effetto |
+| :--- | :--- | :--- |
+| Tipo impaginazione | `normale`, `centrata`, `ottimizzata` | «Ottimizzata» usa due colonne solo se ogni esercizio sta entro mezza pagina; altrimenti fallback automatico a una colonna. Nelle batterie il selettore è nascosto e vale sempre `normale`. |
+| Formato pagina | `A4`, `A3`, `Letter`, `Legal` | Dimensione della pagina per anteprima e stampa PDF. |
+| Dimensione font | 8-72 | Dimensione del testo dell'esercizio. |
+| Tipo font | Segoe UI, Arial, Times New Roman, Calibri | Famiglia tipografica del testo. |
+| Mescola esercizi | sì/no | Ordine casuale delle posizioni nella verifica (non nelle batterie). |
+| Intestazione verifica | `Verifica N. n` oppure nome alunno | Il numero compare in modalità numerazione; con classe e assegnazione «per nome» compare l'alunno. Nessun titolo generico. |
+| Numerazione esercizi | `1)`, `2)`, ... | Il numero resta sulla stessa riga del quesito (`white-space: nowrap`). |
+| Riga esercizio | Flexbox | Numero, espressione e punteggio sulla stessa riga (`align-items: baseline`); i `<p>` interni al testo diventano inline. |
+| Auto-fit font | nessuno | Il font è esclusivamente quello scelto dall'utente (8-72): non viene mai ridotto automaticamente. In «Ottimizzata» lo script decide solo 2 colonne / 1 colonna in base alla larghezza minima degli esercizi. |
+| Riempimento pagina | automatico | Le verifiche brevi condividono il foglio (spaziatura minima tra verifiche); una verifica che non entra viene spostata intera. Solo se una verifica supera da sola una pagina intera i suoi esercizi scorrono sulle pagine successive sempre interi, mai spezzati, e la verifica dopo riparte da una pagina nuova. |
+| Fedeltà anteprima/PDF | stesso CSS | Anteprima e stampa condividono `_inizio_html`, la spaziatura `margin-bottom: 12px`, il font scelto nella UI e la riga Flexbox `.es-riga`/`.quesito-row`; l'anteprima è generata da `_costruisci_html_unico_pdf()` come il PDF. |
+| Foglio di anteprima | A4/A3/Letter/Legal | Fogli bianchi centrati su sfondo grigio `#e5e7eb`, con ombra reale e proporzioni del formato; ogni foglio è separato dal successivo. |
+| Anteprima | tutte le verifiche | La finestra mostra l'intero documento generato, una scheda per verifica, non solo la prima. |
+| Svolgimenti | «SVOLGIMENTI E SOLUZIONI» | Sempre su riga/sezione dedicata, separata dagli esercizi. |
+| Salvataggio | in-memory → Output | L'anteprima si genera interamente in memoria (nessun file in `Output/`). I file PDF/HTML vengono scritti solo al clic su «CONFERMA E GENERA PDF FINALE». |
+| Segnali reattivi | PySide6 | `textChanged`, `valueChanged`, `currentIndexChanged`, `stateChanged` di tutti i controlli e dei selettori nominativi (`sorgente`, `classe`, `assegnazione`) rigenerano l'anteprima con debounce di 120 ms. |
+| Batterie: soluzioni | nuova pagina | La sezione «SVOLGIMENTI E SOLUZIONI» delle batterie inizia su una pagina dedicata (`page-break-before: always`), separata dagli esercizi. |
+
+---
+
+## 6. Modelli dati dei motori e conversioni (2026-12-07)
+
+Ogni componente usa esclusivamente il proprio modello dati; le strutture non si scambiano mai direttamente.
+
+- `metodi/`: usa ESCLUSIVAMENTE vettori di dizionari `[{"tipo": "numero", ...}]` per la resa didattica e i passaggi intermedi. È il modello usato dalle funzioni dichiarabili in `METODI ESTERNI`.
+- `Motore/`: usa ESCLUSIVAMENTE nodi AST simbolici Python (`Numero`, `Operazione`, `Gruppo`, `Variabile`) per la risoluzione e l'interfaccia con SymPy.
+- `Frazioni/`: usa ESCLUSIVAMENTE oggetti algebrici (`Polinomio`, `FrazioneAlgebrica`) per scomposizioni e studio dei segni.
+
+**Regola tassativa di traduzione:** è vietato passare direttamente la struttura dati di un modulo a un altro senza una funzione di conversione esplicita (`da_dizionario_a_nodo()`, `da_nodo_a_polinomio()`, `da_dizionario_a_sympy()`). Quando in futuro si aggiungeranno le equazioni, vale lo stesso principio: un nuovo modello dati entra solo con le proprie funzioni di conversione.
+
+Riferimento completo: `docs_ai/CONTRATTO_ARCHITETTURA.md` §6.
+
+## API del motore matematico
+
+Queste sono le funzioni condivise disponibili nelle librerie. Per usarle dichiarale in `METODI ESTERNI`, senza copiarne il codice:
+
+```text
+METODI ESTERNI
+  METODO nome_funzione DA metodi.modulo
+FINE METODI ESTERNI
+```
+
+### metodi/calcoli.py
+#### numero
 - Firma: `valore: int | Fraction -> dict`
 - Docstring:
   Crea un nodo numerico intero oppure un nodo frazionario esatto.
@@ -48,7 +279,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       numero(Fraction(6, 4)) restituisce {"tipo": "frac", "n": 6, "d": 4, "segno": 1}
 - Dichiarazione: `METODO numero DA metodi.calcoli`
 
-### frazione_nodo
+#### frazione_nodo
 - Firma: `numeratore: int, denominatore: int, segno: int=1, barrato: bool=False -> dict`
 - Docstring:
   Crea un nodo frazione senza ridurre numeratore e denominatore.
@@ -70,7 +301,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       frazione_nodo(6, 8) restituisce {"tipo": "frac", "n": 6, "d": 8, "segno": 1}
 - Dichiarazione: `METODO frazione_nodo DA metodi.calcoli`
 
-### prodotto
+#### prodotto
 - Firma: `*fattori: dict -> dict`
 - Docstring:
   Crea un nodo prodotto a partire dai fattori.
@@ -85,7 +316,59 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       prodotto(numero(2), numero(-3))
 - Dichiarazione: `METODO prodotto DA metodi.calcoli`
 
-### gruppo
+#### divisione
+- Firma: `dividendo: dict, divisore: dict -> dict`
+- Docstring:
+  Crea un nodo divisione binaria ordinata ``dividendo ÷ divisore``.
+  
+  A differenza di prodotto e gruppo la divisione non è commutativa: il
+  dividendo e il divisore restano in posizioni fisse e lo svolgimento deve
+  risolverli nell'ordine corretto.
+  
+  Parametri:
+      dividendo: dict - Nodo numerico o composto da dividere.
+      divisore: dict - Nodo numerico o composto per cui dividere.
+  
+  Restituisce:
+      dict - Dizionario del tipo ``divisione``.
+  
+  Esempio:
+      divisione(numero(12), numero(3)) restituisce 12 ÷ 3
+- Dichiarazione: `METODO divisione DA metodi.calcoli`
+
+#### segnato
+- Firma: `segno: int, elemento: dict -> dict`
+- Docstring:
+  Avvolge un nodo con un segno esterno esplicito.
+  
+  Distingue ``(-3)^2`` da ``-3^2``: nel primo caso il segno sta dentro la
+  base della potenza, nel secondo fuori.
+  
+  Parametri:
+      segno: int - Segno esterno, positivo o negativo.
+      elemento: dict - Nodo a cui applicare il segno.
+  
+  Restituisce:
+      dict - Nodo del tipo ``segnato``.
+- Dichiarazione: `METODO segnato DA metodi.calcoli`
+
+#### potenza
+- Firma: `base: dict, esponente: int -> dict`
+- Docstring:
+  Crea un nodo potenza ``base^esponente``.
+  
+  L'esponente è un intero: positivo, oppure negativo quando la base è una
+  frazione (reciproco). Lo zero come esponente non è usato dai generatori.
+  
+  Parametri:
+      base: dict - Nodo della base.
+      esponente: int - Esponente intero.
+  
+  Restituisce:
+      dict - Nodo del tipo ``potenza``.
+- Dichiarazione: `METODO potenza DA metodi.calcoli`
+
+#### gruppo
 - Firma: `elementi: list[dict], segno: int=1 -> dict`
 - Docstring:
   Crea un gruppo di elementi con un segno esterno.
@@ -101,29 +384,35 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       gruppo([numero(2), numero(3)], segno=-1)
 - Dichiarazione: `METODO gruppo DA metodi.calcoli`
 
-### monomio
-- Firma: `coefficiente: int | Fraction, variabile: str='x', grado: int=1 -> dict`
+#### monomio
+- Firma: `coefficiente: int | Fraction, variabile: str='x', grado: int=1, parti: dict[str, int] | None=None -> dict`
 - Docstring:
   Crea un nodo monomio letterale con coefficiente esatto.
   
   Il coefficiente resta un intero quando il denominatore è uno, altrimenti
   viene conservato come ``Fraction``; la parte letterale è descritta da
-  ``variabile`` e da ``grado`` (esponente intero non negativo).
+  ``variabile`` e da ``grado`` (esponente intero non negativo). Il parametro
+  opzionale ``parti`` consente monomi a più lettere, es. ``{"x": 2, "y": 1}``:
+  in quel caso ``variabile``/``grado`` restano come alias della prima lettera
+  per la retrocompatibilità, mentre la forma completa vive in ``parti``.
   
   Parametri:
       coefficiente: int | Fraction - Coefficiente numerico del monomio.
       variabile: str - Lettera del monomio (predefinita ``x``).
       grado: int - Esponente intero non negativo della lettera.
+      parti: dict[str, int] | None - Parti letterali complete; ``None``
+          conserva il formato storico a una sola lettera.
   
   Restituisce:
-      dict - Nodo del tipo ``monomio`` con ``coefficiente``, ``variabile``
-      e ``grado``.
+      dict - Nodo del tipo ``monomio`` con ``coefficiente``, ``variabile`` e
+      ``grado`` (più ``parti`` quando richiesto).
   
   Esempio:
       monomio(3, "x", 2) restituisce il monomio 3x².
+      monomio(2, parti={"x": 2, "y": 1}) restituisce 2x²y.
 - Dichiarazione: `METODO monomio DA metodi.calcoli`
 
-### polinomio
+#### polinomio
 - Firma: `termini: list[dict], variabile: str='x' -> dict`
 - Docstring:
   Crea un nodo polinomio a partire dai suoi termini additivi.
@@ -143,7 +432,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       polinomio([monomio(2, "x", 1), numero(3)]) restituisce 2x + 3.
 - Dichiarazione: `METODO polinomio DA metodi.calcoli`
 
-### valore_elemento
+#### valore_elemento
 - Firma: `elemento: int | Fraction | dict -> int | Fraction`
 - Docstring:
   Valuta un nodo numerico intero o frazionario in modo esatto.
@@ -162,7 +451,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       valore_elemento(frazione_nodo(3, 4)) restituisce Fraction(3, 4)
 - Dichiarazione: `METODO valore_elemento DA metodi.calcoli`
 
-### calcolo_totale
+#### calcolo_totale
 - Firma: `vettore: list[int | Fraction | dict] -> int | Fraction`
 - Docstring:
   Somma i valori esatti di una sequenza di nodi.
@@ -177,19 +466,42 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       calcolo_totale([numero(2), frazione_nodo(1, 2)]) restituisce Fraction(5, 2)
 - Dichiarazione: `METODO calcolo_totale DA metodi.calcoli`
 
-## metodi/generazione.py
-### denominatori_ammessi
-- Firma: `max_den: int=60 -> list[int]`
+### metodi/generazione.py
+#### primi_fattori
+- Firma: `valore: int -> tuple[int, ...]`
+- Docstring:
+  Restituisce i fattori primi distinti di un intero, in ordine crescente.
+  
+  Parametri:
+      valore: int - Numero di cui scomporre il valore assoluto.
+  
+  Restituisce:
+      tuple[int, ...] - Primi distinti; vuota per ``1``.
+  
+  Esempio:
+      primi_fattori(30) restituisce (2, 3, 5)
+- Dichiarazione: `METODO primi_fattori DA metodi.generazione`
+
+#### denominatori_ammessi
+- Firma: `max_den: int=60, primi_consentiti: tuple[int, ...] | None=None -> list[int]`
 - Docstring:
   Restituisce i denominatori generabili entro il limite indicato.
   
-  I denominatori sono potenze di un primo oppure prodotti di due primi
+  Senza ``primi_consentiti`` il comportamento storico è invariato: i
+  denominatori sono potenze di un primo oppure prodotti di due primi
   distinti, costruiti sui primi di base ``2, 3, 5, 7``. Il valore ``1`` non
   compare: le frazioni generate restano frazioni proprie o improprie, non
   interi camuffati.
   
+  Con ``primi_consentiti`` (usato dalla somma contestuale) il denominatore
+  può essere qualsiasi numero i cui fattori primi appartengano all'insieme
+  indicato. Partendo da ``1/10`` si ottengono quindi 2, 4, 5, 8, 10, 16, 20,
+  25... mentre 3, 6, 15 e 30 restano esclusi.
+  
   Parametri:
       max_den: int - Denominatore massimo consentito.
+      primi_consentiti: tuple[int, ...] | None - Primi ammessi nel
+          denominatore; ``None`` conserva la regola storica.
   
   Restituisce:
       list[int] - Denominatori ammessi, ordinati e senza duplicati.
@@ -198,8 +510,8 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       denominatori_ammessi(12) restituisce [2, 3, 4, 5, 6, 7, 8, 9, 10]
 - Dichiarazione: `METODO denominatori_ammessi DA metodi.generazione`
 
-### genera_denominatore
-- Firma: `max_den: int=60, mcm_corrente: int=1, includi_interi: bool=False -> int`
+#### genera_denominatore
+- Firma: `max_den: int=60, mcm_corrente: int=1, includi_interi: bool=False, primi_consentiti: tuple[int, ...] | None=None -> int`
 - Docstring:
   Estrae un denominatore ammesso rispettando il minimo comune multiplo.
   
@@ -207,6 +519,8 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       max_den: int - Denominatore massimo consentito.
       mcm_corrente: int - MCM già raggiunto dall'espressione.
       includi_interi: bool - Se vero ammette anche il denominatore ``1``.
+      primi_consentiti: tuple[int, ...] | None - Primi ammessi nel
+          denominatore; ``None`` conserva la regola storica.
   
   Restituisce:
       int - Denominatore casuale compatibile con i limiti.
@@ -215,8 +529,8 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       genera_denominatore(20, mcm_corrente=4)
 - Dichiarazione: `METODO genera_denominatore DA metodi.generazione`
 
-### genera_frazione
-- Firma: `max_den: int=60, min_num: int=-9, max_num: int=9, escludi_zero: bool=True, includi_interi: bool=False, mcm_corrente: int=1 -> dict`
+#### genera_frazione
+- Firma: `max_den: int=60, min_num: int=-9, max_num: int=9, escludi_zero: bool=True, includi_interi: bool=False, mcm_corrente: int=1, primi_consentiti: tuple[int, ...] | None=None, escludi_numeratore_uno: bool=False -> dict`
 - Docstring:
   Genera un nodo frazione non ridotto con denominatori controllati.
   
@@ -234,6 +548,10 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       escludi_zero: bool - Se vero, evita il numeratore nullo.
       includi_interi: bool - Se vero, ammette anche denominatori unitari.
       mcm_corrente: int - MCM già raggiunto dall'espressione.
+      primi_consentiti: tuple[int, ...] | None - Primi ammessi nel
+          denominatore; ``None`` conserva la regola storica.
+      escludi_numeratore_uno: bool - Se vero preferisce numeratori diversi
+          da ``±1`` quando l'intervallo lo consente.
   
   Restituisce:
       dict - Nodo ``numero`` oppure ``frac`` pronto per un'espressione.
@@ -242,8 +560,8 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       genera_frazione(max_den=20) restituisce un nodo con ``n``, ``d`` e ``segno``.
 - Dichiarazione: `METODO genera_frazione DA metodi.generazione`
 
-### genera_prodotto_frazioni
-- Firma: `max_den: int=60, min_num: int=-9, max_num: int=9, escludi_zero: bool=True, includi_interi: bool=False, mcm_corrente: int=1 -> dict`
+#### genera_prodotto_frazioni
+- Firma: `max_den: int=60, min_num: int=-9, max_num: int=9, escludi_zero: bool=True, includi_interi: bool=False, mcm_corrente: int=1, primi_consentiti: tuple[int, ...] | None=None -> dict`
 - Docstring:
   Genera il prodotto di due frazioni con denominatori controllati.
   
@@ -259,6 +577,8 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       escludi_zero: bool - Se vero, evita fattori e prodotti nulli.
       includi_interi: bool - Se vero, ammette un prodotto intero.
       mcm_corrente: int - MCM già raggiunto dall'espressione.
+      primi_consentiti: tuple[int, ...] | None - Primi ammessi nei
+          denominatori; ``None`` conserva la regola storica.
   
   Restituisce:
       dict - Nodo ``prodotto`` con due fattori frazionari.
@@ -267,7 +587,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       genera_prodotto_frazioni(max_den=20) restituisce un nodo ``prodotto``.
 - Dichiarazione: `METODO genera_prodotto_frazioni DA metodi.generazione`
 
-### casuale_intero
+#### casuale_intero
 - Firma: `minimo: int=-10, massimo: int=10, escludi_zero: bool=True -> int`
 - Docstring:
   Estrae un intero casuale nell'intervallo richiesto.
@@ -284,7 +604,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       casuale_intero(-5, 5, True)
 - Dichiarazione: `METODO casuale_intero DA metodi.generazione`
 
-### genera_intero
+#### genera_intero
 - Firma: `minimo: int=-10, massimo: int=10, escludi_zero: bool=True -> dict`
 - Docstring:
   Genera un nodo numero intero casuale.
@@ -301,7 +621,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       genera_intero(-5, 5, True)
 - Dichiarazione: `METODO genera_intero DA metodi.generazione`
 
-### genera_prodotto_interi
+#### genera_prodotto_interi
 - Firma: `minimo: int=-10, massimo: int=10, escludi_zero: bool=True -> dict`
 - Docstring:
   Genera un prodotto di due nodi interi casuali.
@@ -318,7 +638,162 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       genera_prodotto_interi(-10, 10, True)
 - Dichiarazione: `METODO genera_prodotto_interi DA metodi.generazione`
 
-### genera_monomio
+#### genera_somma_da_obiettivo
+- Firma: `obiettivo: int | Fraction, tipo_numero: str='interi', n_termini: int=4, num_max: int=10, max_den: int=60, max_tentativi: int=4000 -> list[dict]`
+- Docstring:
+  Genera una somma algebrica di ``n_termini`` che vale ``obiettivo``.
+  
+  In modalità frazioni i denominatori restano compatibili con l'MCM
+  corrente e, quando l'obiettivo è una frazione, sono composti solo dai
+  fattori primi del suo denominatore: partendo da ``1/10`` si usano solo 2
+  e 5 fino a ``max_den``. Nessun termine generato vale zero.
+  
+  Parametri:
+      obiettivo: int | Fraction - Valore esatto della somma.
+      tipo_numero: str - ``interi`` oppure ``frazioni``.
+      n_termini: int - Numero di addendi (almeno 2).
+      num_max: int - Valore assoluto massimo dei numeratori casuali.
+      max_den: int - Denominatore massimo in modalità frazioni.
+      max_tentativi: int - Tentativi massimi prima dell'errore.
+  
+  Restituisce:
+      list[dict] - Addendi non nulli la cui somma vale ``obiettivo``.
+  
+  Esempio:
+      genera_somma_da_obiettivo(Fraction(1, 10), "frazioni", n_termini=3)
+- Dichiarazione: `METODO genera_somma_da_obiettivo DA metodi.generazione`
+
+#### genera_prodotto_da_obiettivo
+- Firma: `obiettivo: int | Fraction, tipo_numero: str='interi', n_fattori: int=2, num_max: int=10, max_den: int=60, max_primi_numeratore: int | None=None, max_tentativi: int=4000 -> list[dict]`
+- Docstring:
+  Genera un unico nodo ``prodotto`` che vale esattamente ``obiettivo``.
+  
+  Invece di estrarre fattori a caso e sperare che l'ultimo chiuda, numero e
+  denominatore dell'obiettivo vengono scomposti in primi e distribuiti tra i
+  fattori richiesti. Così ``12`` con 2 fattori diventa ``2·6`` o ``3·4``
+  (non ``1·12``) e ``3/4`` diventa ``(3/2)·(1/2)`` oppure ``(1/4)·3``. Il
+  fattore ``1`` compare solo quando i primi disponibili sono esauriti
+  (es. obiettivo primo con più fattori).
+  
+  Parametri:
+      obiettivo: int | Fraction - Valore esatto del prodotto.
+      tipo_numero: str - ``interi`` oppure ``frazioni``.
+      n_fattori: int - Numero di fattori (almeno 2).
+      num_max: int - Valore assoluto massimo preferito dei numeratori.
+      max_den: int - Denominatore massimo in modalità frazioni.
+      max_primi_numeratore: int | None - Limite ai primi distinti del
+          numeratore di ogni fattore, oppure ``None``.
+      max_tentativi: int - Tentativi massimi di distribuzione.
+  
+  Restituisce:
+      list[dict] - Vettore con un solo nodo ``prodotto``.
+  
+  Esempio:
+      genera_prodotto_da_obiettivo(12, "interi", n_fattori=2)
+- Dichiarazione: `METODO genera_prodotto_da_obiettivo DA metodi.generazione`
+
+#### genera_divisione_interi
+- Firma: `obiettivo: int | Fraction | None=None, max_divisore: int=9, max_tentativi: int=4000 -> list[dict]`
+- Docstring:
+  Genera una divisione esatta tra interi che vale ``obiettivo``.
+  
+  Estrae un divisore ``m`` non nullo, calcola ``n * m`` e restituisce il nodo
+  ``divisione(n * m, m)``: il risultato è esattamente ``n``. Lo zero non è
+  mai generato come operando, divisore o termine sommato.
+  
+  Parametri:
+      obiettivo: int | Fraction | None - Valore richiesto; ``None`` estrae
+          un intero casuale non nullo in ``[-12, 12]``.
+      max_divisore: int - Divisore massimo, sempre almeno 2.
+      max_tentativi: int - Riservato alla compatibilità della firma.
+  
+  Restituisce:
+      list[dict] - Vettore con un solo nodo ``divisione``.
+  
+  Esempio:
+      genera_divisione_interi(10, max_divisore=9) -> 30 ÷ 3
+- Dichiarazione: `METODO genera_divisione_interi DA metodi.generazione`
+
+#### genera_divisione_frazioni
+- Firma: `obiettivo: int | Fraction, max_num: int=10, max_den: int=60, max_primi_numeratore: int=2, max_tentativi: int=4000 -> list[dict]`
+- Docstring:
+  Genera una divisione di frazioni che vale ``obiettivo``.
+  
+  Usa la stessa distribuzione di primi della moltiplicazione: si scompongono
+  numeratore e denominatore dell'obiettivo in due fattori ``A`` e ``B`` con
+  ``A·B = obiettivo``. La divisione mostrata è ``A ÷ (1/B)``, quindi il
+  risultato resta esattamente l'obiettivo. I numeratori di ``A`` e ``B``
+  (prima di invertire ``B``) rispettano ``max_primi_numeratore`` e il range
+  ``[-max_num, max_num]``; nessun numeratore o denominatore vale zero.
+  
+  Parametri:
+      obiettivo: int | Fraction - Valore esatto della divisione.
+      max_num: int - Valore assoluto massimo dei numeratori.
+      max_den: int - Denominatore massimo.
+      max_primi_numeratore: int - Fattori primi distinti massimi per
+          numeratore (2 significa che 30 = 2·3·5 è escluso).
+      max_tentativi: int - Tentativi massimi prima dell'errore.
+  
+  Restituisce:
+      list[dict] - Vettore con un solo nodo ``divisione``.
+  
+  Esempio:
+      genera_divisione_frazioni(Fraction(3, 4)) -> 1/2 ÷ 2/3
+- Dichiarazione: `METODO genera_divisione_frazioni DA metodi.generazione`
+
+#### genera_potenza_interi
+- Firma: `obiettivo: int | Fraction, max_base: int=9, max_esponente: int=3, max_valore: int=99, max_compensazione: int=99, max_tentativi: int=4000 -> list[dict]`
+- Docstring:
+  Genera una potenza intera più l'eventuale termine di compensazione.
+  
+  Il valore complessivo resta esattamente ``obiettivo``. Se la potenza
+  coincide già con l'obiettivo non viene aggiunto alcun termine (niente
+  zero). La forma può essere ``(-n)^q``, ``-(n^q)`` oppure ``n^q``.
+  
+  Parametri:
+      obiettivo: int | Fraction - Valore esatto richiesto (non nullo).
+      max_base: int - Base massima in valore assoluto.
+      max_esponente: int - Esponente massimo (almeno 2).
+      max_valore: int - Valore assoluto massimo della potenza.
+      max_compensazione: int - Valore assoluto massimo della compensazione.
+      max_tentativi: int - Tentativi massimi prima dell'errore.
+  
+  Restituisce:
+      list[dict] - Una potenza e, se serve, un numero di compensazione.
+  
+  Esempio:
+      genera_potenza_interi(10) -> 3² + 1
+- Dichiarazione: `METODO genera_potenza_interi DA metodi.generazione`
+
+#### genera_potenza_frazioni
+- Firma: `obiettivo: int | Fraction, max_num: int=9, max_den: int=60, max_esponente: int=3, max_valore: int=99, max_compensazione: int=99, primi_consentiti: tuple[int, ...] | None=None, max_tentativi: int=4000 -> list[dict]`
+- Docstring:
+  Genera una potenza frazionaria (anche con esponente negativo).
+  
+  Con esponente negativo il denominatore del risultato è il numeratore
+  della base elevato: se ``primi_consentiti`` è indicato, i primi del
+  numeratore della base devono appartenere al seed del livello. Con
+  esponente positivo il vincolo si applica al denominatore della base.
+  
+  Parametri:
+      obiettivo: int | Fraction - Valore esatto richiesto (non nullo).
+      max_num: int - Valore assoluto massimo di numeratori e basi.
+      max_den: int - Denominatore massimo.
+      max_esponente: int - Esponente massimo in valore assoluto.
+      max_valore: int - Valore assoluto massimo della potenza.
+      max_compensazione: int - Valore assoluto massimo della compensazione.
+      primi_consentiti: tuple[int, ...] | None - Primi ammessi nel
+          denominatore (o nel numeratore per esponenti negativi).
+      max_tentativi: int - Tentativi massimi prima dell'errore.
+  
+  Restituisce:
+      list[dict] - Una potenza e, se serve, un numero di compensazione.
+  
+  Esempio:
+      genera_potenza_frazioni(Fraction(3, 4)) -> (3/2)^2 + (-3/2)
+- Dichiarazione: `METODO genera_potenza_frazioni DA metodi.generazione`
+
+#### genera_monomio
 - Firma: `variabile: str='x', max_grado: int=3, max_coeff: int=9 -> dict`
 - Docstring:
   Genera un monomio letterale casuale a coefficiente non nullo.
@@ -335,7 +810,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       genera_monomio("x", max_grado=3, max_coeff=9)
 - Dichiarazione: `METODO genera_monomio DA metodi.generazione`
 
-### genera_polinomio
+#### genera_polinomio
 - Firma: `variabile: str='x', numero_termini: int=2, max_grado: int=2 -> dict`
 - Docstring:
   Genera un polinomio casuale con termini di gradi distinti.
@@ -356,8 +831,8 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       genera_polinomio("x", numero_termini=2, max_grado=2)
 - Dichiarazione: `METODO genera_polinomio DA metodi.generazione`
 
-### genera_espressione
-- Firma: `rmin: int=-20, rmax: int=20, nmin: int=-10, nmax: int=10, numero_numeri: int=4, numeri_moltiplicati: int=1, escludi_zero: bool=True, risultato: int | Fraction | None=None, tipo_numero: str='interi', max_den: int=60 -> list[dict]`
+#### genera_espressione
+- Firma: `rmin: int=-20, rmax: int=20, nmin: int=-10, nmax: int=10, numero_numeri: int=4, numeri_moltiplicati: int=1, escludi_zero: bool=True, risultato: int | Fraction | None=None, tipo_numero: str='interi', max_den: int=60, primi_consentiti: tuple[int, ...] | None=None -> list[dict]`
 - Docstring:
   Genera una somma di interi o frazioni con risultati controllati.
   
@@ -379,6 +854,8 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       risultato: int | Fraction | None - Risultato desiderato, se impostato.
       tipo_numero: str - Tipo dei termini: ``interi`` oppure ``frazioni``.
       max_den: int - Denominatore massimo per la modalità frazioni.
+      primi_consentiti: tuple[int, ...] | None - Primi ammessi nei
+          denominatori frazionari; ``None`` conserva la regola storica.
   
   Restituisce:
       list[dict] - Elenco di nodi che forma l'espressione.
@@ -387,7 +864,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       genera_espressione(numero_numeri=4, numeri_moltiplicati=1)
 - Dichiarazione: `METODO genera_espressione DA metodi.generazione`
 
-### genera_annidata
+#### genera_annidata
 - Firma: `escludi_zero: bool=True, tipo_numero: str='interi', max_den: int=60 -> list[dict]`
 - Docstring:
   Genera un'espressione con una parentesi interna valida.
@@ -407,7 +884,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       genera_annidata()
 - Dichiarazione: `METODO genera_annidata DA metodi.generazione`
 
-### shuffle_espressione
+#### shuffle_espressione
 - Firma: `vettore: list[dict], ricorsivo: bool=True, mescola_prodotti: bool=True -> list[dict]`
 - Docstring:
   Restituisce una copia dell'espressione con ordine casuale dei termini.
@@ -428,7 +905,26 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       shuffle_espressione([numero(2), numero(3)], ricorsivo=False)
 - Dichiarazione: `METODO shuffle_espressione DA metodi.generazione`
 
-### crea_esercizio
+#### shuffle_matematico
+- Firma: `vettore: list[dict] -> list[dict]`
+- Docstring:
+  Mescola solo ciò che è commutativo, rispettando la struttura algebrica.
+  
+  - i termini additivi dello stesso livello vengono mescolati;
+  - i fattori di un prodotto vengono mescolati;
+  - ogni gruppo resta separato e viene mescolato al suo interno;
+  - in una divisione dividendo e divisore non vengono mai scambiati;
+  - base ed esponente di una potenza restano fissi;
+  - segno ed elemento di un nodo ``segnato`` restano fissi.
+  
+  Parametri:
+      vettore: list[dict] - Nodi del modello ``metodi``.
+  
+  Restituisce:
+      list[dict] - Copia mescolata senza modificare l'originale.
+- Dichiarazione: `METODO shuffle_matematico DA metodi.generazione`
+
+#### crea_esercizio
 - Firma: `annidata: bool=False, modalita: str='totale', tipo_numero: str='interi', mescola: bool=False, max_den: int=60 -> list[str]`
 - Docstring:
   Crea testo, svolgimento e risultato per un esercizio.
@@ -448,7 +944,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       crea_esercizio(False, "totale")
 - Dichiarazione: `METODO crea_esercizio DA metodi.generazione`
 
-### genera_espressione_da_struttura
+#### genera_espressione_da_struttura
 - Firma: `struttura: dict, tipo_numero: str='interi', max_den: int=60, mescola: bool=True, obiettivo: int | Fraction | None=None, escludi_zero: bool=True -> list[dict]`
 - Docstring:
   Genera un'espressione rispettando ricorsivamente una struttura AST ad albero.
@@ -470,8 +966,8 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       list[dict] - Vettore di nodi compatibile con ``metodi.calcoli`` e ``svolgimento``.
 - Dichiarazione: `METODO genera_espressione_da_struttura DA metodi.generazione`
 
-## metodi/svolgimento.py
-### da_dizionario_a_nodo
+### metodi/svolgimento.py
+#### da_dizionario_a_nodo
 - Firma: `elemento: dict -> Any`
 - Docstring:
   Converte un nodo del modello ``metodi`` nell'AST simbolico ``Motore``.
@@ -491,7 +987,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       da_dizionario_a_nodo(monomio(2, "x", 1))
 - Dichiarazione: `METODO da_dizionario_a_nodo DA metodi.svolgimento`
 
-### da_polinomio_a_dizionario
+#### da_polinomio_a_dizionario
 - Firma: `pol: Any -> dict`
 - Docstring:
   Converte un ``Polinomio`` di ``Frazioni`` in nodo del modello ``metodi``.
@@ -506,7 +1002,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       da_polinomio_a_dizionario(Polinomio((Fraction(3), Fraction(2))))
 - Dichiarazione: `METODO da_polinomio_a_dizionario DA metodi.svolgimento`
 
-### da_nodo_a_dizionario
+#### da_nodo_a_dizionario
 - Firma: `nodo: Any, variabile: str='x' -> dict`
 - Docstring:
   Converte un AST ``Motore`` in nodo ``metodi`` tramite ``Frazioni``.
@@ -522,7 +1018,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       da_nodo_a_dizionario(parse("2x+3"))
 - Dichiarazione: `METODO da_nodo_a_dizionario DA metodi.svolgimento`
 
-### da_dizionario_a_polinomio
+#### da_dizionario_a_polinomio
 - Firma: `elemento: dict, variabile: str='x' -> Any`
 - Docstring:
   Converte un nodo ``metodi`` in ``Polinomio`` passando per l'AST Motore.
@@ -538,7 +1034,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       da_dizionario_a_polinomio(polinomio([monomio(2, "x", 1), numero(3)]))
 - Dichiarazione: `METODO da_dizionario_a_polinomio DA metodi.svolgimento`
 
-### svolgimento_passo_passo
+#### svolgimento_passo_passo
 - Firma: `v: list[dict] -> list[dict]`
 - Docstring:
   Effettua una sola trasformazione didattica alla volta.
@@ -557,7 +1053,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       svolgimento_passo_passo([numero(2), numero(3)])
 - Dichiarazione: `METODO svolgimento_passo_passo DA metodi.svolgimento`
 
-### svolgimento_per_priorita
+#### svolgimento_per_priorita
 - Firma: `v: list[dict] -> list[dict]`
 - Docstring:
   Applica in un passaggio tutte le operazioni dello stesso tipo.
@@ -577,7 +1073,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       svolgimento_per_priorita([numero(2), numero(3)])
 - Dichiarazione: `METODO svolgimento_per_priorita DA metodi.svolgimento`
 
-### svolgimento_gerarchico_ast
+#### svolgimento_gerarchico_ast
 - Firma: `v: list[dict] -> list[dict]`
 - Docstring:
   Esegue un passo di svolgimento gerarchico bottom-up.
@@ -600,7 +1096,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       svolgimento_gerarchico_ast([gruppo([numero(2), numero(3)])])
 - Dichiarazione: `METODO svolgimento_gerarchico_ast DA metodi.svolgimento`
 
-### solutore_svolgimento
+#### solutore_svolgimento
 - Firma: `modalita: str`
 - Docstring:
   Restituisce il solutore registrato per la modalità richiesta.
@@ -616,8 +1112,8 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       solutore_svolgimento("gerarchico_ast")
 - Dichiarazione: `METODO solutore_svolgimento DA metodi.svolgimento`
 
-## metodi/visualizzazione.py
-### mn
+### metodi/visualizzazione.py
+#### mn
 - Firma: `valore: Any -> str`
 - Docstring:
   Restituisce un numero MathML, incluse le frazioni esatte.
@@ -632,31 +1128,31 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       mn(Fraction(3, 4)) restituisce "<mfrac><mn>3</mn><mn>4</mn></mfrac>"
 - Dichiarazione: `METODO mn DA metodi.visualizzazione`
 
-### mo
+#### mo
 - Firma: `valore: Any -> str`
 - Docstring:
   Restituisce un operatore MathML.
 - Dichiarazione: `METODO mo DA metodi.visualizzazione`
 
-### mat
+#### mat
 - Firma: `contenuto: Any -> str`
 - Docstring:
   Racchiude il contenuto in un elemento MathML.
 - Dichiarazione: `METODO mat DA metodi.visualizzazione`
 
-### riga
+#### riga
 - Firma: `contenuto: Any -> str`
 - Docstring:
   Racchiude il contenuto in una riga MathML.
 - Dichiarazione: `METODO riga DA metodi.visualizzazione`
 
-### parentesi
+#### parentesi
 - Firma: `contenuto: Any -> str`
 - Docstring:
   Racchiude il contenuto tra parentesi tonde MathML.
 - Dichiarazione: `METODO parentesi DA metodi.visualizzazione`
 
-### frazione
+#### frazione
 - Firma: `numeratore: Any, denominatore: Any -> str`
 - Docstring:
   Costruisce una frazione MathML con ``mfrac``.
@@ -672,7 +1168,7 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       frazione(mn(3), mn(4)) restituisce "<mfrac><mn>3</mn><mn>4</mn></mfrac>"
 - Dichiarazione: `METODO frazione DA metodi.visualizzazione`
 
-### barrato
+#### barrato
 - Firma: `contenuto: Any -> str`
 - Docstring:
   Barra un intero frammento MathML con uno stile compatibile con Qt.
@@ -692,13 +1188,13 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
       barrato(frazione(mn(1), mn(2)))
 - Dichiarazione: `METODO barrato DA metodi.visualizzazione`
 
-### normalizza_matematica_html
+#### normalizza_matematica_html
 - Firma: `contenuto: Any -> str`
 - Docstring:
   Normalizza simboli MathML quando il contenuto entra nell'HTML.
 - Dichiarazione: `METODO normalizza_matematica_html DA metodi.visualizzazione`
 
-### mostra_espressione
+#### mostra_espressione
 - Firma: `vettore: list[dict], contenitore: bool=True -> str`
 - Docstring:
   Rappresenta una sequenza di nodi interi e frazionari in MathML.
@@ -713,3 +1209,30 @@ Modalita' di svolgimento supportate da `crea_esercizio`: `totale`, `livelli`, `p
   Esempio:
       mostra_espressione([numero(2), numero(-3)])
 - Dichiarazione: `METODO mostra_espressione DA metodi.visualizzazione`
+
+## Modalità di svolgimento
+
+`crea_esercizio(annidata, modalita)` restituisce `[testo, soluzione, risultato]`.
+Modalità disponibili:
+
+- `totale`: svolge tutto l'esercizio e restituisce la soluzione completa.
+- `livelli`: PRIORITÀ ALGEBRICA: un blocco di operazioni di pari precedenza per volta.
+- `passo`: una sola operazione atomica per volta.
+- `gerarchico_ast`: PROFONDITÀ AST: risolve prima la sotto-espressione più profonda, bottom-up.
+
+## Import consentiti
+
+Dentro una libreria si possono importare SOLO questi moduli:
+
+- `fractions`
+- `functools`
+- `itertools`
+- `math`
+- `metodi`
+- `metodi.calcoli`
+- `metodi.generazione`
+- `metodi.svolgimento`
+- `metodi.visualizzazione`
+- `random`
+
+Sono disponibili solo funzioni Python di base (niente apertura file, rete, processi o import arbitrari).
